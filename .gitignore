@@ -18,10 +18,10 @@ migrate_working_dir/
 *.iws
 .idea/
 
-# The .vscode folder contains launch configuration and tasks you configure in
-# VS Code which you may wish to be included in version control, so this line
-# is commented out by default.
-#.vscode/
+# A pasta .vscode contém configurações de inicialização e tarefas que você configura no
+# VS Code e que talvez queira incluir no controle de versão; por isso, esta linha
+# fica comentada por padrão.
+# (ignorada abaixo: as configurações atuais são pessoais)
 
 # Flutter/Dart/Pub related
 **/doc/api/
@@ -51,3 +51,12 @@ app.*.map.json
 # Artefatos locais de captura/demonstração (vídeo, frames, screenshots)
 video_frames/
 work_mumu*.png
+
+# Configurações locais de editor e ferramentas (não fazem parte do projeto)
+.vscode/
+.claude/
+android/local.properties
+
+# Ferramentas Node
+node_modules/
+*-firebase-adminsdk-*.json

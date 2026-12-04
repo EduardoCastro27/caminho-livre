@@ -1,0 +1,11 @@
+{
+  "name": "caminho-livre-admin-tools",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "set-admin": "node set_admin_claim.mjs"
+  },
+  "dependencies": {
+    "firebase-admin": "^13.0.0"
+  }
+}

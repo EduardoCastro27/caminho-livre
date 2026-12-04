@@ -262,7 +262,10 @@ class AdminDashboardScreen extends StatelessWidget {
 
           final docs = snapshot.data!.docs;
           final pending = docs
-              .where((doc) => doc.data()['status'] == 'pendente')
+              .where(
+                (doc) =>
+                    ['pendente', 'publicada'].contains(doc.data()['status']),
+              )
               .toList();
           final confirmed = docs
               .where((doc) => doc.data()['status'] == 'confirmada')
@@ -356,7 +359,12 @@ class AdminDashboardScreen extends StatelessWidget {
                         return const Center(child: CircularProgressIndicator());
                       }
                       final segments = segmentSnapshot.data!.docs
-                          .where((doc) => doc.data()['status'] == 'pendente')
+                          .where(
+                            (doc) => [
+                              'pendente',
+                              'publicada',
+                            ].contains(doc.data()['status']),
+                          )
                           .toList();
                       if (segments.isEmpty) {
                         return const Card(
@@ -418,9 +426,19 @@ class _AdminSegmentCard extends StatelessWidget {
       margin: const EdgeInsets.only(bottom: 12),
       child: ListTile(
         leading: const Icon(Icons.route_rounded),
-        title: const Text('Trecho registrado pelo usuário'),
+        title: Text(
+          data['status'] == 'publicada'
+              ? 'Trecho publicado pela comunidade (${data['severity'] ?? '?'})'
+              : 'Trecho registrado pelo usuário',
+        ),
         subtitle: Text(
-          '$pointCount pontos GPS • ${data['description'] as String? ?? 'Sem descrição'}',
+          [
+            '$pointCount pontos GPS',
+            if (data['conditions'] is List)
+              (data['conditions'] as List).join(', '),
+            if (data['hasPhoto'] == true) 'com foto',
+            data['description'] as String? ?? 'Sem descrição',
+          ].join(' • '),
         ),
         trailing: Wrap(
           spacing: 8,
