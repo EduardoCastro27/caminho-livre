@@ -1,33 +1,40 @@
 # Caminho Livre
 
-MVP colaborativo para registrar e consultar obstáculos de acessibilidade urbana.
+GPS assistivo e colaborativo para pessoas com deficiência ou mobilidade reduzida
+e para quem quer ajudá-las. Mostra, antes e durante o trajeto, como estão as
+calçadas e travessias, com três níveis:
+
+| Cor | Nível | Significado |
+| --- | --- | --- |
+| Verde | Regular | Sem obstáculos registrados |
+| Laranja | Atenção | Dá para passar com cuidado |
+| Vermelho | Inacessível | Não dá para passar |
+
+Os níveis também usam ícones e tipos de linha diferentes (contínua, tracejada e
+pontilhada), para não depender só da cor.
+
+## Funcionalidades
+
+- **Mapa com raio de cobertura** (2 km por padrão, ajustável): mostra só o que
+  está ao redor, acompanha a pessoa e prioriza o que está à frente.
+- **Rotas acessíveis**: alternativas classificadas pelo perfil da pessoa, com
+  aviso antecipado e opção de continuar ou desviar.
+- **Feedback assistivo**: voz, vibração e sons configuráveis; texto ampliado e
+  tema escuro de alto contraste.
+- **Registro colaborativo**: gravar um trecho caminhando (com pausa, cancelar e
+  comandos de voz) ou marcar um ponto; os detalhes (condições, nível, foto e
+  descrição por texto ou voz) são preenchidos depois.
+- **Validação coletiva**: "Esse problema ainda existe?" para quem passa perto;
+  registros contestados ou sem confirmação recente ficam "possivelmente
+  desatualizados".
+- **Guias voluntários**: pedir acompanhamento ou se oferecer como guia.
+- **SOS**: botão flutuante para ligar a contatos de emergência ou ao SAMU.
 
 ## Ambiente local
 
 - Flutter 3.47.6 e Dart 3.13.5
 - Android SDK em `D:\Desenvolvimento\ferramentas\android-sdk`
 - JDK 21 em `D:\Desenvolvimento\ferramentas\java\jdk-21.0.12.1+1`
-
-## Serviços externos
-
-O projeto Firebase já está configurado como `caminho-livre-mvp-20261120`.
-
-1. Authentication usa somente e-mail/senha. "Continuar como visitante" abre o app sem sessão: as regras liberam leitura apenas de ocorrências e trechos aprovados, e qualquer contribuição exige conta.
-2. O Cloud Firestore já está criado em `southamerica-east1` e as regras estão publicadas em `firestore.rules`.
-3. O Firebase Storage não é utilizado para evitar dependência do plano Blaze. Fotos são capturadas apenas localmente e não são enviadas.
-4. O mapa usa `flutter_map` com tiles do OpenStreetMap e não exige chave de API.
-
-`android/local.properties` não deve ser enviado ao Git.
-
-## Portal de administração
-
-É um entrypoint separado, apontando para o mesmo projeto Firebase:
-
-```powershell
-flutter run -t lib/admin_main.dart -d chrome
-```
-
-O acesso é liberado pela custom claim `admin: true` no token do usuário. Enquanto a claim não for distribuída, a conta `edwardcastro2014@gmail.com` mantém acesso pela regra de compatibilidade em `firestore.rules`.
 
 ## Comandos
 
@@ -39,23 +46,53 @@ flutter test
 flutter run -d chrome
 ```
 
+Publicar as regras do Firestore (depois de revisar):
+
+```powershell
+firebase deploy --only firestore:rules
+```
+
 ## Estrutura
 
-- `lib/main.dart` — app do cidadão (mapa, feed, perfil e registros).
-- `lib/admin_main.dart` — portal de moderação de ocorrências e trechos.
-- `lib/data/queries.dart` — consultas Firestore compartilhadas entre as telas.
-- `firestore.rules` e `firestore.indexes.json` — segurança e índices.
+```
+lib/
+  main.dart              App do cidadão
+  admin_main.dart        Portal de moderação (entrypoint separado)
+  data/queries.dart      Consultas Firestore compartilhadas
+  models/                Níveis, tipos de problema, perfil, registros da comunidade
+  services/              GPS, rotas (OSRM/Nominatim), voz, feedback, raio de cobertura
+  state/app_state.dart   Estado global e preferências salvas no aparelho
+  theme/                 Identidade violeta, cores dos indicadores, degradês
+  widgets/               Componentes comuns, camadas do mapa, SOS, contribuição
+  screens/               Telas (abertura, mapa, rota, navegação, registro, guias, perfil)
+test/                    Testes de unidade e de widgets
+firestore.rules          Regras de segurança
+```
 
-## Getting Started
+## Serviços externos
 
-This project is a starting point for a Flutter application.
+O projeto Firebase é `caminho-livre-mvp-20261120`.
 
-A few resources to get you started if this is your first Flutter project:
+1. **Authentication**: e-mail e senha. O modo visitante abre o app sem conta;
+   contribuir exige conta.
+2. **Cloud Firestore** (`southamerica-east1`): coleções `users`, `occurrences`
+   (pontos), `segments` (trechos), `guides` e `guideRequests`. Registros novos
+   entram como `publicada` e já aparecem no mapa; a moderação pode confirmar,
+   ajustar o nível ou rejeitar.
+3. **Fotos**: guardadas em `.../photo/main` como imagem compactada (até ~700 KB),
+   sem Firebase Storage, para não depender do plano Blaze.
+4. **Mapa, busca e rotas**: tiles do OpenStreetMap, Nominatim e OSRM públicos.
+   Servem para desenvolvimento e testes; para produção é preciso um provedor ou
+   servidores próprios, conforme as políticas de uso desses serviços.
 
-- [Learn Flutter](https://docs.flutter.dev/get-started/learn-flutter)
-- [Write your first Flutter app](https://docs.flutter.dev/get-started/codelab)
-- [Flutter learning resources](https://docs.flutter.dev/reference/learning-resources)
+`android/local.properties` não deve ser enviado ao Git.
 
-For help getting started with Flutter development, view the
-[online documentation](https://docs.flutter.dev/), which offers tutorials,
-samples, guidance on mobile development, and a full API reference.
+## Portal de administração
+
+```powershell
+flutter run -t lib/admin_main.dart -d chrome
+```
+
+O acesso é liberado pela custom claim `admin: true` no token do usuário. Enquanto
+a claim não for distribuída, a conta `edwardcastro2014@gmail.com` mantém acesso
+pela regra de compatibilidade em `firestore.rules`.
