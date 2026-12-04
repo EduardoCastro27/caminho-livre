@@ -6,6 +6,7 @@ import 'package:flutter_map/flutter_map.dart';
 import 'package:geolocator/geolocator.dart';
 import 'package:latlong2/latlong.dart';
 
+import '../config/services_config.dart';
 import '../data/queries.dart';
 import '../models/community.dart';
 import '../models/indicator.dart';
@@ -696,7 +697,7 @@ class _MapHomeScreenState extends State<MapHomeScreen> {
                 ),
                 const RichAttributionWidget(
                   attributions: [
-                    TextSourceAttribution('OpenStreetMap contributors'),
+                    TextSourceAttribution(ServicesConfig.tileAttribution),
                   ],
                 ),
               ],
@@ -1257,8 +1258,10 @@ class _RouteSummaryPanel extends StatelessWidget {
 
   String _label(AccessibleRoute r, int i) {
     if (r.isRecommended && r.isFastest) return 'Recomendada';
+    if (r.isRecommended && r.isDetour) return 'Desvio recomendado';
     if (r.isRecommended) return 'Adequada ao perfil';
     if (r.isFastest) return 'Mais curta';
+    if (r.isDetour) return 'Desvio';
     return 'Alternativa $i';
   }
 

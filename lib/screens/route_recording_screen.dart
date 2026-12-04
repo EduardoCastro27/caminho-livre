@@ -114,8 +114,10 @@ class _RouteRecordingScreenState extends State<RouteRecordingScreen> {
     _ticker = Timer.periodic(const Duration(seconds: 1), (_) {
       if (mounted) setState(() {});
     });
-    _gps = LocationService.follow(distanceFilter: _stepMeters.round())
-        .listen(_onPosition, onError: (_) {});
+    _gps = LocationService.follow(
+      distanceFilter: _stepMeters.round(),
+      background: 'Gravando o trecho. Toque para voltar ao app.',
+    ).listen(_onPosition, onError: (_) {});
   }
 
   void _onPosition(Position p) {

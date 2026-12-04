@@ -1,3 +1,5 @@
+import 'package:flutter/foundation.dart';
+import 'package:flutter/painting.dart' show Color;
 import 'package:geolocator/geolocator.dart';
 import 'package:latlong2/latlong.dart';
 
@@ -59,11 +61,33 @@ class LocationService {
     }
   }
 
-  static Stream<Position> follow({int distanceFilter = 5}) =>
-      Geolocator.getPositionStream(
-        locationSettings: LocationSettings(
-          accuracy: LocationAccuracy.high,
-          distanceFilter: distanceFilter,
-        ),
-      );
+  /// Acompanha a posição. Com [background] (gravação e navegação), no Android
+  /// o GPS roda num serviço em primeiro plano com notificação fixa e continua
+  /// funcionando com a tela apagada ou com outro app aberto.
+  static Stream<Position> follow({
+    int distanceFilter = 5,
+    String? background,
+  }) => Geolocator.getPositionStream(
+    locationSettings: background != null && isAndroid
+        ? AndroidSettings(
+            accuracy: LocationAccuracy.high,
+            distanceFilter: distanceFilter,
+            intervalDuration: const Duration(seconds: 2),
+            foregroundNotificationConfig: ForegroundNotificationConfig(
+              notificationTitle: 'Caminho Livre',
+              notificationText: background,
+              notificationChannelName: 'Gravação e navegação',
+              enableWakeLock: true,
+              setOngoing: true,
+              color: const Color(0xFF5B21B6),
+            ),
+          )
+        : LocationSettings(
+            accuracy: LocationAccuracy.high,
+            distanceFilter: distanceFilter,
+          ),
+  );
+
+  static bool get isAndroid =>
+      !kIsWeb && defaultTargetPlatform == TargetPlatform.android;
 }

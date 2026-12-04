@@ -87,6 +87,26 @@ O projeto Firebase é `caminho-livre-mvp-20261120`.
 
 `android/local.properties` não deve ser enviado ao Git.
 
+## Na rua
+
+- **GPS com a tela apagada**: no Android, a gravação de trecho e a navegação
+  usam um serviço em primeiro plano com notificação fixa ("Gravando o
+  trecho" / "Navegando"). O GPS só fica ligado enquanto uma delas está ativa.
+- **Sem internet**: registros vão primeiro para uma fila no aparelho
+  (`lib/services/outbox.dart`) e são enviados quando há conexão: na hora, a
+  cada minuto, ao reabrir o app ou em "Enviar agora" na tela Registrar. Um
+  reenvio não duplica, porque o id do documento é criado no aparelho. O mapa
+  usa o cache do Firestore para abrir sem sinal.
+- **Desvio de trechos bloqueados**: se todas as rotas passam por um trecho
+  vermelho, o app pede rotas extras por pontos ao lado do obstáculo e
+  recomenda a que evita o bloqueio.
+- **Servidores**: mapa, busca e rotas vêm de `lib/config/services_config.dart`
+  e podem ser trocados sem mudar o código, por exemplo:
+
+```powershell
+flutter build apk --dart-define=TILE_URL="https://api.maptiler.com/maps/streets-v2/{z}/{x}/{y}.png?key=SUA_CHAVE" --dart-define=TILE_ATTRIBUTION="MapTiler © OpenStreetMap contributors" --dart-define=NOMINATIM_URL=https://seu-nominatim --dart-define=OSRM_URL=https://seu-osrm/route/v1/foot
+```
+
 ## Privacidade e segurança
 
 - **Dados de saúde** (condição, grau de dificuldade, auxílios) ficam só no

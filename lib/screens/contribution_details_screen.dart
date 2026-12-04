@@ -1,3 +1,4 @@
+import 'dart:convert';
 import 'dart:typed_data';
 
 import 'package:cloud_firestore/cloud_firestore.dart';
@@ -10,6 +11,7 @@ import '../models/indicator.dart';
 import '../services/account_service.dart';
 import '../services/feedback_service.dart';
 import '../services/geo.dart';
+import '../services/outbox.dart';
 import '../services/route_service.dart';
 import '../services/voice_input_service.dart';
 import '../state/app_state.dart';
@@ -156,8 +158,15 @@ class _ContributionDetailsScreenState extends State<ContributionDetailsScreen> {
       );
       return;
     }
+    if (Outbox.instance.isFull) {
+      _state.announce(
+        'Há muitos registros esperando conexão. Conecte-se para enviá-los '
+        'antes de registrar outro.',
+        tone: AlertTone.warning,
+      );
+      return;
+    }
     setState(() => _sending = true);
-    final db = FirebaseFirestore.instance;
     final address = _address.text.trim();
     final conditions = [for (final c in _conditions) c.name];
     final common = <String, dynamic>{
@@ -165,60 +174,65 @@ class _ContributionDetailsScreenState extends State<ContributionDetailsScreen> {
       'conditions': conditions,
       'severity': _level.storageValue,
       'description': _description.text.trim(),
-      'createdAt': FieldValue.serverTimestamp(),
       'reporterId': _state.user!.uid,
       'status': 'publicada',
       'hasPhoto': _photo != null,
     };
-    final doc = db.collection(_isLine ? 'segments' : 'occurrences').doc();
-    final data = _isLine
-        ? {
-            ...common,
-            'points': [
-              for (final p in _sampled(widget.line!))
-                GeoPoint(p.latitude, p.longitude),
-            ],
-            'lengthMeters': _length.round(),
-          }
-        : {
-            ...common,
-            'category': conditions.first,
-            'latitude': widget.point!.latitude,
-            'longitude': widget.point!.longitude,
-          };
+    final collection = _isLine ? 'segments' : 'occurrences';
+    final record = PendingRecord(
+      // Id criado no aparelho (funciona sem conexão).
+      id: FirebaseFirestore.instance.collection(collection).doc().id,
+      collection: collection,
+      savedAt: DateTime.now(),
+      photo: _photo == null ? null : base64Encode(_photo!),
+      data: _isLine
+          ? {
+              ...common,
+              'points': [
+                for (final p in _sampled(widget.line!))
+                  [p.latitude, p.longitude],
+              ],
+              'lengthMeters': _length.round(),
+            }
+          : {
+              ...common,
+              'category': conditions.first,
+              'latitude': widget.point!.latitude,
+              'longitude': widget.point!.longitude,
+            },
+    );
     try {
-      final batch = db.batch()..set(doc, data);
-      if (!await RecordQuota.reserve(batch, _state.user!.uid)) {
-        _state.announce(
-          'Você chegou ao limite de ${RecordQuota.perWindow} registros em '
-          '24 horas. Obrigado pela ajuda! Tente de novo mais tarde.',
-          tone: AlertTone.warning,
-        );
-        return;
-      }
-      if (_photo != null) {
-        batch.set(doc.collection('photo').doc('main'), {
-          'image': Blob(_photo!),
-          'createdAt': FieldValue.serverTimestamp(),
-        });
-      }
-      await batch.commit();
+      final result = await Outbox.instance.add(record);
       if (!mounted) return;
-      _state.announce(
-        _isLine
-            ? 'Trecho enviado! Ele já aparece no mapa em '
-                  '${_level.colorName.toLowerCase()}. Obrigado!'
-            : 'Ponto enviado! Ele já aparece no mapa em '
-                  '${_level.colorName.toLowerCase()}. Obrigado!',
-        tone: AlertTone.success,
-      );
+      final what = _isLine ? 'Trecho' : 'Ponto';
+      switch (result) {
+        case SendResult.sent:
+          _state.announce(
+            '$what enviado! Ele já aparece no mapa em '
+            '${_level.colorName.toLowerCase()}. Obrigado!',
+            tone: AlertTone.success,
+          );
+        case SendResult.offline:
+          _state.announce(
+            '$what guardado no aparelho. Será enviado sozinho quando a '
+            'conexão voltar.',
+            tone: AlertTone.success,
+          );
+        case SendResult.quotaFull:
+          _state.announce(
+            'Você chegou ao limite de ${RecordQuota.perWindow} registros em '
+            '24 horas. Este fica guardado e será enviado depois. Obrigado!',
+            tone: AlertTone.warning,
+          );
+        case SendResult.rejected:
+          _state.announce(
+            'O registro foi recusado pelo servidor. Confira os dados e tente '
+            'de novo.',
+            tone: AlertTone.warning,
+          );
+          return;
+      }
       Navigator.of(context).pop(true);
-    } catch (_) {
-      _state.announce(
-        'Não foi possível enviar agora. Seus dados continuam nesta tela; '
-        'tente de novo.',
-        tone: AlertTone.warning,
-      );
     } finally {
       if (mounted) setState(() => _sending = false);
     }

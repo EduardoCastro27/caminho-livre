@@ -6,6 +6,7 @@ import '../models/community.dart';
 import '../services/geo.dart';
 import '../services/location_service.dart';
 import '../services/nearby_service.dart';
+import '../services/outbox.dart';
 import '../state/app_state.dart';
 import '../widgets/common.dart';
 import '../widgets/contribution.dart';
@@ -93,6 +94,7 @@ class ReportScreen extends StatelessWidget {
               icon: const Icon(Icons.lock_outline_rounded),
               label: const Text('Como usamos sua localização'),
             ),
+            if (state.firebaseReady) const _PendingCard(),
             const SizedBox(height: 20),
             if (state.firebaseReady) const _NearbyToValidate(),
           ],
@@ -291,6 +293,91 @@ class _ValidateCard extends StatelessWidget {
           ),
         ),
       ),
+    );
+  }
+}
+
+/// Registros guardados no aparelho esperando conexão.
+class _PendingCard extends StatefulWidget {
+  const _PendingCard();
+
+  @override
+  State<_PendingCard> createState() => _PendingCardState();
+}
+
+class _PendingCardState extends State<_PendingCard> {
+  var _trying = false;
+
+  Future<void> _retry() async {
+    setState(() => _trying = true);
+    final outbox = Outbox.instance;
+    final sent = await outbox.flush();
+    if (!mounted) return;
+    setState(() => _trying = false);
+    AppState.instance.announce(
+      outbox.isEmpty
+          ? 'Tudo enviado. Obrigado!'
+          : sent > 0
+          ? '$sent enviado(s). Os outros seguem esperando conexão.'
+          : 'Ainda sem conexão. Tentamos de novo sozinhos a cada minuto.',
+    );
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final scheme = Theme.of(context).colorScheme;
+    return ListenableBuilder(
+      listenable: Outbox.instance,
+      builder: (context, _) {
+        final n = Outbox.instance.items.length;
+        if (n == 0) return const SizedBox.shrink();
+        return Padding(
+          padding: const EdgeInsets.only(top: 12),
+          child: Card(
+            color: scheme.tertiaryContainer,
+            child: Padding(
+              padding: const EdgeInsets.all(14),
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.stretch,
+                children: [
+                  Row(
+                    children: [
+                      Icon(
+                        Icons.cloud_upload_rounded,
+                        color: scheme.onTertiaryContainer,
+                      ),
+                      const SizedBox(width: 10),
+                      Expanded(
+                        child: Text(
+                          n == 1
+                              ? '1 registro esperando conexão'
+                              : '$n registros esperando conexão',
+                          style: TextStyle(
+                            fontWeight: FontWeight.w800,
+                            color: scheme.onTertiaryContainer,
+                          ),
+                        ),
+                      ),
+                    ],
+                  ),
+                  const SizedBox(height: 6),
+                  Text(
+                    'Estão guardados no aparelho e são enviados sozinhos '
+                    'quando o sinal voltar.',
+                    style: TextStyle(color: scheme.onTertiaryContainer),
+                  ),
+                  const SizedBox(height: 10),
+                  OutlinedButton.icon(
+                    onPressed: _trying ? null : _retry,
+                    icon: const Icon(Icons.refresh_rounded),
+                    label: Text(_trying ? 'Enviando...' : 'Enviar agora'),
+                  ),
+                ],
+              ),
+            ),
+          ),
+        );
+      },
     );
   }
 }

@@ -158,7 +158,9 @@ class _RouteDetailsScreenState extends State<RouteDetailsScreen> {
                       [
                         if (r.isRecommended) 'Adequada ao seu perfil',
                         if (r.isFastest) 'Mais curta',
-                        if (!r.isRecommended && !r.isFastest) 'Alternativa',
+                        if (r.isDetour) 'Desvia do trecho bloqueado',
+                        if (!r.isRecommended && !r.isFastest && !r.isDetour)
+                          'Alternativa',
                       ].join(' • '),
                       style: const TextStyle(fontWeight: FontWeight.w800),
                     ),

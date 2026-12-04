@@ -6,6 +6,7 @@ import 'package:flutter/material.dart';
 import 'package:http/http.dart' as http;
 import 'package:latlong2/latlong.dart';
 
+import '../config/services_config.dart';
 import '../models/community.dart';
 import '../models/indicator.dart';
 import '../models/user_profile.dart';
@@ -120,6 +121,9 @@ class AccessibleRoute {
   bool isFastest = false;
   bool isRecommended = false;
 
+  /// Rota extra calculada para contornar um trecho bloqueado.
+  bool isDetour = false;
+
   int get blockedCount =>
       hazards.where((h) => h.level == IndicatorLevel.blocked).length;
   int get cautionCount =>
@@ -177,9 +181,8 @@ class RouteService {
 
   final http.Client _client;
 
-  static const _nominatim = 'https://nominatim.openstreetmap.org';
-  static const _osrmFoot =
-      'https://routing.openstreetmap.de/routed-foot/route/v1/driving';
+  static const _nominatim = ServicesConfig.nominatimUrl;
+  static const _osrmFoot = ServicesConfig.osrmUrl;
 
   Map<String, String> get _headers => {
     'Accept-Language': 'pt-BR',
@@ -248,8 +251,12 @@ class RouteService {
     }
   }
 
-  /// Calcula até três rotas a pé e as classifica para o perfil informado.
-  /// A primeira da lista é a recomendada.
+  /// Calcula rotas a pé e as classifica para o perfil informado. A primeira
+  /// da lista é a recomendada.
+  ///
+  /// O OSRM não sabe evitar áreas. Quando todas as alternativas passam por um
+  /// trecho bloqueado para a pessoa, pedimos rotas extras passando por pontos
+  /// ao lado do obstáculo ([detourVias]) e elas entram na comparação.
   Future<List<AccessibleRoute>> plan({
     required LatLng from,
     required LatLng to,
@@ -257,38 +264,106 @@ class RouteService {
     required List<CommunitySegment> segments,
     required UserProfile profile,
   }) async {
-    final coords =
-        '${from.longitude},${from.latitude};${to.longitude},${to.latitude}';
-    final uri = Uri.parse('$_osrmFoot/$coords').replace(
-      queryParameters: {
-        'overview': 'full',
-        'geometries': 'geojson',
-        'steps': 'true',
-        'alternatives': '3',
-      },
+    AccessibleRoute build(Map<String, dynamic> raw) =>
+        _buildRoute(raw, reports, segments, profile);
+
+    final json = await _route(
+      [from, to],
+      alternatives: true,
+      error: 'Não foi possível calcular a rota. Verifique sua conexão.',
     );
-    final body = await _get(
-      uri,
-      'Não foi possível calcular a rota. Verifique sua conexão.',
-    );
-    final json = jsonDecode(body) as Map<String, dynamic>;
-    if (json['code'] != 'Ok') {
-      throw const RouteException(
-        'Nenhum caminho a pé encontrado até o destino.',
-      );
-    }
     final routes = <AccessibleRoute>[
       for (final raw
           in (json['routes'] as List<dynamic>)
               .whereType<Map<String, dynamic>>())
-        _buildRoute(raw, reports, segments, profile),
+        build(raw),
     ];
     if (routes.isEmpty) {
       throw const RouteException(
         'Nenhum caminho a pé encontrado até o destino.',
       );
     }
-    return rank(routes, profile);
+
+    if (routes.every((r) => r.blockedCount > 0)) {
+      final best = routes.reduce((a, b) => a.score <= b.score ? a : b);
+      final hazard = best.hazards.firstWhere(
+        (h) => h.level == IndicatorLevel.blocked,
+      );
+      final vias = detourVias(
+        best.points,
+        best.cumulative,
+        (hazard.start + hazard.end) / 2,
+      );
+      final shortest = routes.map((r) => r.distance).reduce(math.min);
+      final detours = await Future.wait([
+        for (final via in vias)
+          _route([from, via, to])
+              .then<AccessibleRoute?>((j) {
+                final raw = (j['routes'] as List<dynamic>).firstOrNull;
+                return raw is Map<String, dynamic> ? build(raw) : null;
+              })
+              .catchError((Object _) => null),
+      ]);
+      for (final d in detours.whereType<AccessibleRoute>()) {
+        // Descarta desvios absurdos (ida e volta, volta ao quarteirão).
+        if (d.distance <= shortest * 1.8 + 300 &&
+            d.blockedCount < best.blockedCount) {
+          d.isDetour = true;
+          routes.add(d);
+        }
+      }
+    }
+    // Até três opções, as melhores para o perfil.
+    final ranked = rank(routes, profile);
+    return ranked.length > 3 ? ranked.sublist(0, 3) : ranked;
+  }
+
+  Future<Map<String, dynamic>> _route(
+    List<LatLng> waypoints, {
+    bool alternatives = false,
+    String error = 'Não foi possível calcular a rota.',
+  }) async {
+    final coords = waypoints
+        .map((p) => '${p.longitude},${p.latitude}')
+        .join(';');
+    final uri = Uri.parse('$_osrmFoot/$coords').replace(
+      queryParameters: {
+        'overview': 'full',
+        'geometries': 'geojson',
+        'steps': 'true',
+        if (alternatives) 'alternatives': '3',
+      },
+    );
+    final json = jsonDecode(await _get(uri, error)) as Map<String, dynamic>;
+    if (json['code'] != 'Ok') {
+      throw const RouteException(
+        'Nenhum caminho a pé encontrado até o destino.',
+      );
+    }
+    return json;
+  }
+
+  /// Pontos de passagem para contornar um obstáculo que fica a [along]
+  /// metros do início da rota: dos dois lados, a 80 e a 160 m da linha.
+  static List<LatLng> detourVias(
+    List<LatLng> points,
+    List<double> cum,
+    double along,
+  ) {
+    if (points.length < 2) return const [];
+    final total = cum.last;
+    final center = Geo.pointAt(points, cum, along);
+    final a = Geo.pointAt(points, cum, math.max(0, along - 25));
+    final b = Geo.pointAt(points, cum, math.min(total, along + 25));
+    final heading = Geo.meters(a, b) < 1
+        ? Geo.bearing(points.first, points.last)
+        : Geo.bearing(a, b);
+    const d = Distance();
+    return [
+      for (final side in const [90.0, -90.0])
+        for (final meters in const [80.0, 160.0])
+          d.offset(center, meters, (heading + side) % 360),
+    ];
   }
 
   /// Ordena colocando primeiro a rota mais adequada ao perfil.
@@ -321,16 +396,25 @@ class RouteService {
 
     final steps = <NavStep>[];
     var along = 0.0;
-    for (final leg
-        in (raw['legs'] as List<dynamic>).whereType<Map<String, dynamic>>()) {
+    final legs = (raw['legs'] as List<dynamic>)
+        .whereType<Map<String, dynamic>>()
+        .toList();
+    for (var l = 0; l < legs.length; l++) {
       for (final step
-          in (leg['steps'] as List<dynamic>)
+          in (legs[l]['steps'] as List<dynamic>)
               .whereType<Map<String, dynamic>>()) {
         final d = (step['distance'] as num).toDouble();
         final maneuver = step['maneuver'] as Map<String, dynamic>;
+        final type = maneuver['type'] as String? ?? '';
+        // Num desvio, o ponto de passagem não é chegada nem nova partida.
+        if ((type == 'arrive' && l < legs.length - 1) ||
+            (type == 'depart' && l > 0)) {
+          along += d;
+          continue;
+        }
         steps.add(
           describeManeuver(
-            type: maneuver['type'] as String? ?? '',
+            type: type,
             modifier: maneuver['modifier'] as String?,
             street: step['name'] as String? ?? '',
             exit: maneuver['exit'] as int?,

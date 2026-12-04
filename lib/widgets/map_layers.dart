@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter_map/flutter_map.dart';
 import 'package:latlong2/latlong.dart' hide Path;
 
+import '../config/services_config.dart';
 import '../models/community.dart';
 import '../models/indicator.dart';
 import '../services/route_service.dart';
@@ -9,7 +10,7 @@ import '../services/route_service.dart';
 const osmUserAgent = 'br.com.caminholivre.app';
 
 TileLayer osmTiles() => TileLayer(
-  urlTemplate: 'https://tile.openstreetmap.org/{z}/{x}/{y}.png',
+  urlTemplate: ServicesConfig.tileUrl,
   userAgentPackageName: osmUserAgent,
 );
 

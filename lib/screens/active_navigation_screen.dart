@@ -88,10 +88,14 @@ class _ActiveNavigationScreenState extends State<ActiveNavigationScreen> {
       }
       return;
     }
-    _gps = LocationService.follow(distanceFilter: 3).listen(
-      (p) => _onPosition(LatLng(p.latitude, p.longitude)),
-      onError: (_) {},
-    );
+    _gps =
+        LocationService.follow(
+          distanceFilter: 3,
+          background: 'Navegando. Os alertas continuam com a tela apagada.',
+        ).listen(
+          (p) => _onPosition(LatLng(p.latitude, p.longitude)),
+          onError: (_) {},
+        );
   }
 
   void _announceStart() {
