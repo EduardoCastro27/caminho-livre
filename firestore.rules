@@ -19,17 +19,79 @@ service cloud.firestore {
         && request.auth.token.firebase.sign_in_provider != 'anonymous';
     }
 
+    // Registros visíveis no mapa. `publicada` = enviada pela comunidade e já
+    // no mapa; `confirmada` = revisada; `resolvida` = problema não existe mais.
+    function visibleStatus(data) {
+      return data.status in ['publicada', 'confirmada', 'resolvida'];
+    }
+
+    // Campos comuns opcionais do registro detalhado (condições e foto).
+    function validDetails(data) {
+      return (!('conditions' in data)
+          || (data.conditions is list
+            && data.conditions.size() >= 1
+            && data.conditions.size() <= 12))
+        && (!('hasPhoto' in data) || data.hasPhoto is bool);
+    }
+
+    // Quem envia publica direto (com nível) ou deixa pendente (versão antiga).
+    function validNewStatus(data, severityField) {
+      return data.status == 'pendente'
+        || (data.status == 'publicada'
+          && data[severityField] in ['atencao', 'bloqueado']);
+    }
+
+    // Validação coletiva: qualquer pessoa cadastrada pode registrar a data da
+    // última confirmação ou contestação, e nada mais.
+    function communityValidation() {
+      return registeredUser()
+        && visibleStatus(resource.data)
+        && request.resource.data.diff(resource.data).affectedKeys()
+          .hasOnly(['lastConfirmedAt', 'lastContestedAt'])
+        && (!('lastConfirmedAt' in request.resource.data.diff(resource.data).affectedKeys())
+          || request.resource.data.lastConfirmedAt == request.time)
+        && (!('lastContestedAt' in request.resource.data.diff(resource.data).affectedKeys())
+          || request.resource.data.lastContestedAt == request.time);
+    }
+
+    function validFeedback(userId) {
+      return registeredUser()
+        && request.auth.uid == userId
+        && request.resource.data.keys().hasOnly(['type', 'createdAt'])
+        && request.resource.data.type in ['confirmar', 'contestar'];
+    }
+
+    // Foto do registro: só quem criou o registro, no mesmo envio ou depois.
+    function validPhoto(parentPath) {
+      return registeredUser()
+        && getAfter(parentPath).data.reporterId == request.auth.uid
+        && request.resource.data.keys().hasOnly(['image', 'createdAt'])
+        && request.resource.data.image is bytes
+        && request.resource.data.image.size() <= 750000;
+    }
+
+    function canReadParent(parentPath) {
+      let parent = get(parentPath).data;
+      return admin()
+        || visibleStatus(parent)
+        || (signedIn() && parent.reporterId == request.auth.uid);
+    }
+
     function validOccurrence(data) {
       return data.keys().hasOnly([
           'address',
           'category',
+          'conditions',
           'createdAt',
           'description',
+          'hasPhoto',
           'latitude',
           'longitude',
           'reporterId',
+          'severity',
           'status'
         ])
+        && (!('severity' in data) || data.severity in ['atencao', 'bloqueado'])
         && data.keys().hasAll([
           'address',
           'category',
@@ -53,22 +115,39 @@ service cloud.firestore {
         && data.longitude is number
         && data.longitude >= -180
         && data.longitude <= 180
-        && data.status == 'pendente'
+        && validNewStatus(data, 'severity')
+        && validDetails(data)
         && data.reporterId == request.auth.uid
         && data.createdAt == request.time;
     }
 
     match /occurrences/{occurrenceId} {
       allow read: if admin()
-        || resource.data.status in ['confirmada', 'resolvida'];
+        || visibleStatus(resource.data)
+        || (signedIn() && resource.data.reporterId == request.auth.uid);
       allow create: if registeredUser() && validOccurrence(request.resource.data);
-      allow update: if admin()
-        && request.resource.data.diff(resource.data).affectedKeys().hasOnly([
-          'status',
-          'adminNote',
-          'updatedAt'
-        ]);
+      allow update: if (admin()
+          && request.resource.data.diff(resource.data).affectedKeys().hasOnly([
+            'status',
+            'severity',
+            'adminNote',
+            'updatedAt'
+          ]))
+        || communityValidation();
       allow delete: if admin();
+
+      match /feedback/{userId} {
+        allow read: if true;
+        allow create, update: if validFeedback(userId);
+        allow delete: if registeredUser() && request.auth.uid == userId;
+      }
+
+      match /photo/{photoId} {
+        allow read: if canReadParent(/databases/$(database)/documents/occurrences/$(occurrenceId));
+        allow create: if photoId == 'main'
+          && validPhoto(/databases/$(database)/documents/occurrences/$(occurrenceId));
+        allow delete: if admin();
+      }
     }
 
     match /users/{userId} {
@@ -77,29 +156,96 @@ service cloud.firestore {
       allow delete: if false;
     }
 
-    match /occurrences/{occurrenceId}/feedback/{userId} {
-      allow read: if true;
-      allow create, update: if registeredUser()
-        && request.auth.uid == userId
-        && request.resource.data.keys().hasOnly(['type', 'createdAt'])
-        && request.resource.data.type in ['confirmar', 'contestar'];
-      allow delete: if registeredUser() && request.auth.uid == userId;
-    }
-
     match /segments/{segmentId} {
-      allow read: if admin() || resource.data.status in ['confirmada', 'resolvida'];
+      allow read: if admin()
+        || visibleStatus(resource.data)
+        || (signedIn() && resource.data.reporterId == request.auth.uid);
       allow create: if registeredUser()
         && request.resource.data.reporterId == request.auth.uid
-        && request.resource.data.status == 'pendente'
+        && request.resource.data.createdAt == request.time
+        && validNewStatus(request.resource.data, 'severity')
+        && (!('severity' in request.resource.data)
+          || request.resource.data.severity in ['atencao', 'bloqueado'])
+        && request.resource.data.points is list
         && request.resource.data.points.size() >= 2
         && request.resource.data.points.size() <= 500
+        && request.resource.data.description is string
+        && request.resource.data.description.size() <= 500
+        && (!('address' in request.resource.data)
+          || (request.resource.data.address is string
+            && request.resource.data.address.size() <= 180))
+        && (!('lengthMeters' in request.resource.data)
+          || request.resource.data.lengthMeters is number)
+        && validDetails(request.resource.data)
         && request.resource.data.keys().hasOnly([
-          'points', 'description', 'createdAt', 'reporterId', 'status'
+          'points', 'description', 'createdAt', 'reporterId', 'status',
+          'suggestedSeverity', 'severity', 'conditions', 'address',
+          'lengthMeters', 'hasPhoto'
         ]);
-      allow update: if admin()
-        && request.resource.data.diff(resource.data).affectedKeys().hasOnly([
-          'status', 'severity', 'adminNote', 'updatedAt'
+      allow update: if (admin()
+          && request.resource.data.diff(resource.data).affectedKeys().hasOnly([
+            'status', 'severity', 'adminNote', 'updatedAt'
+          ]))
+        || communityValidation();
+      allow delete: if admin();
+
+      match /feedback/{userId} {
+        allow read: if true;
+        allow create, update: if validFeedback(userId);
+        allow delete: if registeredUser() && request.auth.uid == userId;
+      }
+
+      match /photo/{photoId} {
+        allow read: if canReadParent(/databases/$(database)/documents/segments/$(segmentId));
+        allow create: if photoId == 'main'
+          && validPhoto(/databases/$(database)/documents/segments/$(segmentId));
+        allow delete: if admin();
+      }
+    }
+
+    // Perfil público de guia voluntário: o documento usa o uid do guia.
+    match /guides/{guideId} {
+      allow read: if registeredUser();
+      allow create, update: if registeredUser()
+        && request.auth.uid == guideId
+        && request.resource.data.keys().hasOnly([
+          'name', 'region', 'availability', 'notes', 'skills', 'active',
+          'updatedAt'
+        ])
+        && request.resource.data.name is string
+        && request.resource.data.name.size() <= 80
+        && request.resource.data.notes is string
+        && request.resource.data.notes.size() <= 300
+        && request.resource.data.active is bool;
+      allow delete: if admin() || (registeredUser() && request.auth.uid == guideId);
+    }
+
+    // Pedidos de acompanhamento: visíveis só para quem pediu e para o guia.
+    match /guideRequests/{requestId} {
+      allow read: if admin()
+        || (registeredUser()
+          && (resource.data.requesterId == request.auth.uid
+            || resource.data.guideId == request.auth.uid));
+      allow create: if registeredUser()
+        && request.resource.data.requesterId == request.auth.uid
+        && request.resource.data.guideId != request.auth.uid
+        && request.resource.data.status == 'pendente'
+        && request.resource.data.createdAt == request.time
+        && request.resource.data.keys().hasOnly([
+          'requesterId', 'requesterName', 'requesterPhone', 'requesterProfile',
+          'guideId', 'guideName', 'origin', 'destination', 'schedule',
+          'notes', 'status', 'createdAt'
         ]);
+      // O guia aceita, recusa ou conclui; quem pediu pode cancelar.
+      allow update: if registeredUser()
+        && ((resource.data.guideId == request.auth.uid
+            && request.resource.data.status in ['aceito', 'recusado', 'concluido']
+            && request.resource.data.diff(resource.data).affectedKeys()
+              .hasOnly(['status', 'guidePhone', 'updatedAt']))
+          || (resource.data.requesterId == request.auth.uid
+            && request.resource.data.status == 'cancelado'
+            && request.resource.data.diff(resource.data).affectedKeys()
+              .hasOnly(['status', 'updatedAt'])));
       allow delete: if admin();
     }
   }
