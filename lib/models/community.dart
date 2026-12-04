@@ -86,6 +86,9 @@ mixin CommunityRecord {
   /// Ainda não revisado pela moderação, apenas pela comunidade.
   bool get awaitingReview => status == 'publicada';
 
+  /// Revisado e aprovado pela moderação.
+  bool get validated => status == 'confirmada';
+
   bool get possiblyOutdated => freshness.possiblyOutdated(
     isWork: conditions.any((c) => c.name == 'Obra'),
   );

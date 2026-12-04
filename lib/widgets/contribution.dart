@@ -254,8 +254,31 @@ class FreshnessInfo extends StatelessWidget {
           Padding(
             padding: const EdgeInsets.only(top: 4),
             child: Text(
-              'Novo registro da comunidade, aguardando confirmações.',
+              'Novo registro da comunidade, aguardando validação.',
               style: TextStyle(color: scheme.onSurfaceVariant),
+            ),
+          )
+        else if (record.validated)
+          Padding(
+            padding: const EdgeInsets.only(top: 4),
+            child: Row(
+              children: [
+                Icon(
+                  Icons.verified_user_rounded,
+                  size: 18,
+                  color: scheme.primary,
+                ),
+                const SizedBox(width: 6),
+                Expanded(
+                  child: Text(
+                    'Validado pela equipe do Caminho Livre.',
+                    style: TextStyle(
+                      color: scheme.primary,
+                      fontWeight: FontWeight.w700,
+                    ),
+                  ),
+                ),
+              ],
             ),
           ),
       ],

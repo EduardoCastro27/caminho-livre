@@ -180,7 +180,8 @@ service cloud.firestore {
             'updatedAt',
             'geohash',
             'confirmCount',
-            'contestCount'
+            'contestCount',
+            'mergedInto'
           ]))
         || communityValidation('occurrences', occurrenceId);
       allow delete: if admin() || ownsRecord();
@@ -236,7 +237,7 @@ service cloud.firestore {
       allow update: if (admin()
           && request.resource.data.diff(resource.data).affectedKeys().hasOnly([
             'status', 'severity', 'adminNote', 'updatedAt', 'geohash',
-            'confirmCount', 'contestCount'
+            'confirmCount', 'contestCount', 'mergedInto'
           ]))
         || communityValidation('segments', segmentId);
       allow delete: if admin() || ownsRecord();

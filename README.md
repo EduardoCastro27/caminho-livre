@@ -171,3 +171,13 @@ flutter run -t lib/admin_main.dart -d chrome
 O acesso é liberado pela custom claim `admin: true` no token do usuário. Enquanto
 a claim não for distribuída, a conta `edwardcastro2014@gmail.com` mantém acesso
 pela regra de compatibilidade em `firestore.rules`.
+
+### Fila de validação
+
+O portal junta os envios do mesmo lugar (pontos a até 25 m, trechos que se
+sobrepõem em 60%) e mostra primeiro os que têm mais apoio: cada envio e cada
+"Ainda existe" contam um. Registros novos já aparecem no mapa como "aguardando
+validação". Ao validar, o principal vira `confirmada` ("Validado" no app),
+recebe as confirmações dos parecidos e eles saem do mapa como `duplicada`
+(`mergedInto` aponta para o principal). Também dá para marcar como resolvido
+ou rejeitar o grupo inteiro.
