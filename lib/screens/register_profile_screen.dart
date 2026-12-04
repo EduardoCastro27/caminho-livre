@@ -153,6 +153,14 @@ class _RegisterProfileScreenState extends State<RegisterProfileScreen> {
           ),
           const SizedBox(height: 20),
 
+          if (AppState.instance.isRegistered) ...[
+            _HealthConsentCard(
+              value: _draft.healthConsent,
+              onChanged: (v) =>
+                  setState(() => _draft = _draft.copyWith(healthConsent: v)),
+            ),
+            const SizedBox(height: 20),
+          ],
           const SectionTitle('Condição ou dificuldade'),
           ChoiceWrap(
             options: conditionOptions,
@@ -263,6 +271,69 @@ class _RegisterProfileScreenState extends State<RegisterProfileScreen> {
             ),
           ),
         ],
+      ),
+    );
+  }
+}
+
+/// Consentimento específico e destacado para dados de saúde (LGPD, art. 11).
+class _HealthConsentCard extends StatelessWidget {
+  const _HealthConsentCard({required this.value, required this.onChanged});
+
+  final bool value;
+  final ValueChanged<bool> onChanged;
+
+  @override
+  Widget build(BuildContext context) {
+    final scheme = Theme.of(context).colorScheme;
+    return Card(
+      color: scheme.secondaryContainer,
+      child: Padding(
+        padding: const EdgeInsets.fromLTRB(16, 14, 8, 8),
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            Row(
+              children: [
+                Icon(
+                  Icons.health_and_safety_rounded,
+                  color: scheme.onSecondaryContainer,
+                ),
+                const SizedBox(width: 10),
+                Expanded(
+                  child: Text(
+                    'Onde guardar estas informações',
+                    style: TextStyle(
+                      fontWeight: FontWeight.w800,
+                      color: scheme.onSecondaryContainer,
+                    ),
+                  ),
+                ),
+              ],
+            ),
+            const SizedBox(height: 8),
+            Text(
+              'Condição, grau de dificuldade e auxílios são dados de saúde. '
+              'Por padrão eles ficam só neste aparelho e servem apenas para '
+              'adaptar rotas e alertas. Se quiser recuperá-los ao entrar em '
+              'outro aparelho, autorize guardar na sua conta. Você pode '
+              'desligar quando quiser, e eles são apagados da conta.',
+              style: TextStyle(color: scheme.onSecondaryContainer),
+            ),
+            SwitchListTile(
+              contentPadding: const EdgeInsets.only(right: 8),
+              value: value,
+              onChanged: onChanged,
+              title: Text(
+                'Autorizo guardar na minha conta',
+                style: TextStyle(
+                  fontWeight: FontWeight.w700,
+                  color: scheme.onSecondaryContainer,
+                ),
+              ),
+            ),
+          ],
+        ),
       ),
     );
   }

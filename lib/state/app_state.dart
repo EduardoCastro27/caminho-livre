@@ -188,7 +188,8 @@ class AppState extends ChangeNotifier {
         return;
       }
       {
-        profile = UserProfile.fromJson({...data, 'email': user?.email ?? ''});
+        profile = UserProfile.fromJson({...data, 'email': user?.email ?? ''})
+            .withLocalHealthFrom(profile);
         darkMode =
             data['darkMode'] as bool? ??
             data['highContrast'] as bool? ??
@@ -209,6 +210,9 @@ class AppState extends ChangeNotifier {
     try {
       await FirebaseFirestore.instance.collection('users').doc(user!.uid).set({
         ...profile.toFirestore(),
+        // Sem consentimento, apaga da conta o que tiver sido salvo antes.
+        if (!profile.healthConsent)
+          for (final key in UserProfile.sensitiveKeys) key: FieldValue.delete(),
         'darkMode': darkMode,
         'textScale': textScale.name,
         'updatedAt': FieldValue.serverTimestamp(),
@@ -314,6 +318,22 @@ class AppState extends ChangeNotifier {
     visitorMode = false;
     profile = UserProfile(feedback: profile.feedback);
     await FirebaseAuth.instance.signOut();
+    _changed(sync: false);
+  }
+
+  /// Depois de excluir a conta: apaga do aparelho tudo o que era dela e
+  /// volta à página inicial. Preferências de acessibilidade (tema, texto,
+  /// voz) continuam, porque não identificam a pessoa.
+  Future<void> forgetAccount() async {
+    visitorMode = false;
+    profile = UserProfile(feedback: profile.feedback);
+    recents = const [];
+    answeredValidations = {};
+    snoozedValidations.clear();
+    recordingPrivacySeen = false;
+    try {
+      await FirebaseAuth.instance.signOut();
+    } catch (_) {}
     _changed(sync: false);
   }
 

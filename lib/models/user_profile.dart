@@ -116,6 +116,7 @@ class UserProfile {
     this.mobilityAids = const [],
     this.feedback = const FeedbackPreferences(),
     this.avoidBlocked = true,
+    this.healthConsent = false,
   });
 
   final String name;
@@ -131,6 +132,11 @@ class UserProfile {
   final List<String> mobilityAids;
   final FeedbackPreferences feedback;
   final bool avoidBlocked;
+
+  /// Consentimento específico (LGPD, art. 11) para guardar na conta as
+  /// condições, o grau de dificuldade e os auxílios. Sem ele, essas
+  /// informações ficam só no aparelho.
+  final bool healthConsent;
 
   bool get usesWheels =>
       conditions.contains('Cadeirante') ||
@@ -220,6 +226,7 @@ class UserProfile {
     List<String>? mobilityAids,
     FeedbackPreferences? feedback,
     bool? avoidBlocked,
+    bool? healthConsent,
   }) => UserProfile(
     name: name ?? this.name,
     email: email ?? this.email,
@@ -234,9 +241,28 @@ class UserProfile {
     mobilityAids: mobilityAids ?? this.mobilityAids,
     feedback: feedback ?? this.feedback,
     avoidBlocked: avoidBlocked ?? this.avoidBlocked,
+    healthConsent: healthConsent ?? this.healthConsent,
   );
 
+  /// Campos de saúde (dados sensíveis pela LGPD). Só vão para a conta com
+  /// [healthConsent]; sem ele ficam apenas no aparelho.
+  static const sensitiveKeys = [
+    'conditions',
+    'difficulty',
+    'mobilityAids',
+    'mobilityProfile',
+  ];
+
+  Map<String, dynamic> get _sensitive => {
+    'conditions': conditions,
+    'difficulty': difficulty.label,
+    'mobilityAids': mobilityAids,
+    // Mantido para compatibilidade com a primeira versão do perfil.
+    'mobilityProfile': conditions.isEmpty ? null : conditions.first,
+  };
+
   /// Campos gravados em `users/{uid}` (o e-mail vem do Firebase Auth).
+  /// Os campos de saúde entram só com consentimento.
   Map<String, dynamic> toFirestore() => {
     'displayName': name,
     'phone': phone,
@@ -245,17 +271,29 @@ class UserProfile {
     'number': number,
     'neighborhood': neighborhood,
     'usageMode': usageMode.id,
-    'conditions': conditions,
-    'difficulty': difficulty.label,
-    'mobilityAids': mobilityAids,
     'feedback': feedback.toJson(),
     'avoidBlocked': avoidBlocked,
+    'healthConsent': healthConsent,
     // Mantido para compatibilidade com a primeira versão do perfil.
     'voiceGuidance': feedback.voice,
-    'mobilityProfile': conditions.isEmpty ? null : conditions.first,
+    if (healthConsent) ..._sensitive,
   };
 
-  Map<String, dynamic> toJson() => {...toFirestore(), 'email': email};
+  /// Cópia completa salva no aparelho.
+  Map<String, dynamic> toJson() => {
+    ...toFirestore(),
+    ..._sensitive,
+    'email': email,
+  };
+
+  /// Mantém no aparelho as informações de saúde que não foram para a conta.
+  UserProfile withLocalHealthFrom(UserProfile local) => healthConsent
+      ? this
+      : copyWith(
+          conditions: local.conditions,
+          difficulty: local.difficulty,
+          mobilityAids: local.mobilityAids,
+        );
 
   factory UserProfile.fromJson(Map<String, dynamic>? json) {
     if (json == null) return const UserProfile();
@@ -283,6 +321,7 @@ class UserProfile {
             )
           : FeedbackPreferences(voice: json['voiceGuidance'] as bool? ?? true),
       avoidBlocked: json['avoidBlocked'] as bool? ?? true,
+      healthConsent: json['healthConsent'] as bool? ?? false,
     );
   }
 }

@@ -70,6 +70,25 @@ service cloud.firestore {
         && request.resource.data.image.size() <= 750000;
     }
 
+    // Limite de envios: 20 registros por pessoa a cada 24 h. O registro novo
+    // só é aceito se o contador em rateLimits/{uid} for atualizado no mesmo
+    // envio (lastWrite == request.time); as regras do contador garantem que
+    // ele só sobe de um em um e só zera depois de 24 h.
+    function withinQuota() {
+      return getAfter(/databases/$(database)/documents/rateLimits/$(request.auth.uid))
+        .data.lastWrite == request.time;
+    }
+
+    // Quem enviou o registro pode apagá-lo (direito de exclusão, LGPD).
+    function ownsRecord() {
+      return registeredUser() && resource.data.reporterId == request.auth.uid;
+    }
+
+    function ownsParent(parentPath) {
+      return registeredUser()
+        && get(parentPath).data.reporterId == request.auth.uid;
+    }
+
     function canReadParent(parentPath) {
       let parent = get(parentPath).data;
       return admin()
@@ -125,7 +144,9 @@ service cloud.firestore {
       allow read: if admin()
         || visibleStatus(resource.data)
         || (signedIn() && resource.data.reporterId == request.auth.uid);
-      allow create: if registeredUser() && validOccurrence(request.resource.data);
+      allow create: if registeredUser()
+        && validOccurrence(request.resource.data)
+        && withinQuota();
       allow update: if (admin()
           && request.resource.data.diff(resource.data).affectedKeys().hasOnly([
             'status',
@@ -134,7 +155,7 @@ service cloud.firestore {
             'updatedAt'
           ]))
         || communityValidation();
-      allow delete: if admin();
+      allow delete: if admin() || ownsRecord();
 
       match /feedback/{userId} {
         allow read: if true;
@@ -146,14 +167,15 @@ service cloud.firestore {
         allow read: if canReadParent(/databases/$(database)/documents/occurrences/$(occurrenceId));
         allow create: if photoId == 'main'
           && validPhoto(/databases/$(database)/documents/occurrences/$(occurrenceId));
-        allow delete: if admin();
+        allow delete: if admin()
+          || ownsParent(/databases/$(database)/documents/occurrences/$(occurrenceId));
       }
     }
 
     match /users/{userId} {
       allow read, create, update: if registeredUser()
         && request.auth.uid == userId;
-      allow delete: if false;
+      allow delete: if registeredUser() && request.auth.uid == userId;
     }
 
     match /segments/{segmentId} {
@@ -181,13 +203,14 @@ service cloud.firestore {
           'points', 'description', 'createdAt', 'reporterId', 'status',
           'suggestedSeverity', 'severity', 'conditions', 'address',
           'lengthMeters', 'hasPhoto'
-        ]);
+        ])
+        && withinQuota();
       allow update: if (admin()
           && request.resource.data.diff(resource.data).affectedKeys().hasOnly([
             'status', 'severity', 'adminNote', 'updatedAt'
           ]))
         || communityValidation();
-      allow delete: if admin();
+      allow delete: if admin() || ownsRecord();
 
       match /feedback/{userId} {
         allow read: if true;
@@ -199,7 +222,8 @@ service cloud.firestore {
         allow read: if canReadParent(/databases/$(database)/documents/segments/$(segmentId));
         allow create: if photoId == 'main'
           && validPhoto(/databases/$(database)/documents/segments/$(segmentId));
-        allow delete: if admin();
+        allow delete: if admin()
+          || ownsParent(/databases/$(database)/documents/segments/$(segmentId));
       }
     }
 
@@ -246,7 +270,44 @@ service cloud.firestore {
             && request.resource.data.status == 'cancelado'
             && request.resource.data.diff(resource.data).affectedKeys()
               .hasOnly(['status', 'updatedAt'])));
-      allow delete: if admin();
+      // Quem pediu e o guia podem apagar o pedido (exclusão de conta).
+      allow delete: if admin()
+        || (registeredUser()
+          && (resource.data.requesterId == request.auth.uid
+            || resource.data.guideId == request.auth.uid));
+    }
+
+    // Contador de envios por pessoa (ver withinQuota). Não guarda conteúdo.
+    match /rateLimits/{userId} {
+      function owner() {
+        return registeredUser() && request.auth.uid == userId;
+      }
+
+      function shape() {
+        return request.resource.data.keys().hasOnly(['count', 'windowStart', 'lastWrite'])
+          && request.resource.data.lastWrite == request.time
+          && request.resource.data.count is int;
+      }
+
+      function newWindow() {
+        return request.resource.data.windowStart == request.time
+          && request.resource.data.count == 1;
+      }
+
+      function expired() {
+        return request.time >= resource.data.windowStart + duration.value(24, 'h');
+      }
+
+      allow read: if owner();
+      allow create: if owner() && shape() && newWindow();
+      allow update: if owner() && shape()
+        && ((expired() && newWindow())
+          || (!expired()
+            && request.resource.data.windowStart == resource.data.windowStart
+            && request.resource.data.count == resource.data.count + 1
+            && request.resource.data.count <= 20));
+      // Só depois que a janela termina, para não servir de atalho ao limite.
+      allow delete: if owner() && expired();
     }
   }
 }

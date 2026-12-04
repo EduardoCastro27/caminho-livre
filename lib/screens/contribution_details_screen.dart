@@ -7,6 +7,7 @@ import 'package:image_picker/image_picker.dart';
 import 'package:latlong2/latlong.dart';
 
 import '../models/indicator.dart';
+import '../services/account_service.dart';
 import '../services/feedback_service.dart';
 import '../services/geo.dart';
 import '../services/route_service.dart';
@@ -187,6 +188,14 @@ class _ContributionDetailsScreenState extends State<ContributionDetailsScreen> {
           };
     try {
       final batch = db.batch()..set(doc, data);
+      if (!await RecordQuota.reserve(batch, _state.user!.uid)) {
+        _state.announce(
+          'Você chegou ao limite de ${RecordQuota.perWindow} registros em '
+          '24 horas. Obrigado pela ajuda! Tente de novo mais tarde.',
+          tone: AlertTone.warning,
+        );
+        return;
+      }
       if (_photo != null) {
         batch.set(doc.collection('photo').doc('main'), {
           'image': Blob(_photo!),

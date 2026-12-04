@@ -87,6 +87,33 @@ O projeto Firebase é `caminho-livre-mvp-20261120`.
 
 `android/local.properties` não deve ser enviado ao Git.
 
+## Privacidade e segurança
+
+- **Dados de saúde** (condição, grau de dificuldade, auxílios) ficam só no
+  aparelho. Só vão para `users/{uid}` se a pessoa ligar "Autorizo guardar na
+  minha conta" no perfil assistivo; ao desligar, são apagados da conta.
+- **Política de privacidade** em `lib/screens/privacy_policy_screen.dart`, aceita
+  no cadastro (`privacyPolicyVersion` e `privacyAcceptedAt` no perfil). É um
+  rascunho: precisa de revisão jurídica, do controlador e do e-mail do
+  encarregado (`privacyContactEmail`) antes de ir para as lojas.
+- **Seus dados** (Perfil): baixar uma cópia em JSON e excluir a conta, com a
+  opção de apagar também os registros no mapa.
+- **Limite de envios**: 20 registros por pessoa a cada 24 h, contado em
+  `rateLimits/{uid}` e conferido pelas regras do Firestore no mesmo envio.
+
+### Administrador por custom claim
+
+```powershell
+cd tool/admin
+npm install
+$env:GOOGLE_APPLICATION_CREDENTIALS = "C:\fora-do-repo\chave-conta-de-servico.json"
+node set_admin_claim.mjs pessoa@exemplo.com
+```
+
+A chave da conta de serviço vem de Firebase Console > Configurações do projeto >
+Contas de serviço, e nunca deve entrar no Git. Depois que a claim estiver ativa,
+o e-mail fixo pode sair de `firestore.rules` e de `lib/admin_main.dart`.
+
 ## Portal de administração
 
 ```powershell

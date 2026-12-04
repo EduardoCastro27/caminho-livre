@@ -6,6 +6,7 @@ import '../services/cep_service.dart';
 import '../state/app_state.dart';
 import '../widgets/common.dart';
 import 'login_screen.dart';
+import 'privacy_policy_screen.dart';
 import 'register_profile_screen.dart';
 
 /// Cadastro — etapa 1 de 2: dados básicos e endereço opcional.
@@ -30,6 +31,8 @@ class _RegisterBasicScreenState extends State<RegisterBasicScreen> {
   String? _cepStatus;
   var _saving = false;
   var _obscure = true;
+  var _acceptedPolicy = false;
+  var _policyError = false;
 
   @override
   void dispose() {
@@ -68,7 +71,9 @@ class _RegisterBasicScreenState extends State<RegisterBasicScreen> {
   }
 
   Future<void> _continue() async {
-    if (!_formKey.currentState!.validate()) return;
+    final formOk = _formKey.currentState!.validate();
+    setState(() => _policyError = !_acceptedPolicy);
+    if (!formOk || !_acceptedPolicy) return;
     final state = AppState.instance;
     if (!state.firebaseReady) {
       showMessage(context, 'Serviço de contas indisponível no momento.');
@@ -90,6 +95,8 @@ class _RegisterBasicScreenState extends State<RegisterBasicScreen> {
         'email': email,
         'role': 'user',
         'createdAt': FieldValue.serverTimestamp(),
+        'privacyPolicyVersion': privacyPolicyVersion,
+        'privacyAcceptedAt': FieldValue.serverTimestamp(),
       }, SetOptions(merge: true));
       await state.saveProfileNow(
         state.profile.copyWith(
@@ -304,7 +311,16 @@ class _RegisterBasicScreenState extends State<RegisterBasicScreen> {
                 ),
               ),
             ),
-            const SizedBox(height: 24),
+            const SizedBox(height: 20),
+            _PolicyCheckbox(
+              value: _acceptedPolicy,
+              error: _policyError,
+              onChanged: (v) => setState(() {
+                _acceptedPolicy = v;
+                if (v) _policyError = false;
+              }),
+            ),
+            const SizedBox(height: 16),
             FilledButton.icon(
               onPressed: _saving ? null : _continue,
               icon: const Icon(Icons.arrow_forward_rounded),
@@ -320,6 +336,51 @@ class _RegisterBasicScreenState extends State<RegisterBasicScreen> {
           ],
         ),
       ),
+    );
+  }
+}
+
+/// Aceite da política de privacidade, obrigatório para criar a conta.
+class _PolicyCheckbox extends StatelessWidget {
+  const _PolicyCheckbox({
+    required this.value,
+    required this.error,
+    required this.onChanged,
+  });
+
+  final bool value;
+  final bool error;
+  final ValueChanged<bool> onChanged;
+
+  @override
+  Widget build(BuildContext context) {
+    final scheme = Theme.of(context).colorScheme;
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        CheckboxListTile(
+          contentPadding: EdgeInsets.zero,
+          controlAffinity: ListTileControlAffinity.leading,
+          value: value,
+          isError: error,
+          onChanged: (v) => onChanged(v ?? false),
+          title: const Text(
+            'Li e aceito a política de privacidade',
+            style: TextStyle(fontWeight: FontWeight.w700),
+          ),
+          subtitle: error
+              ? Text(
+                  'Para criar a conta, é preciso aceitar a política.',
+                  style: TextStyle(color: scheme.error),
+                )
+              : null,
+        ),
+        TextButton.icon(
+          onPressed: () => PrivacyPolicyScreen.open(context),
+          icon: const Icon(Icons.privacy_tip_outlined),
+          label: const Text('Ler a política de privacidade'),
+        ),
+      ],
     );
   }
 }

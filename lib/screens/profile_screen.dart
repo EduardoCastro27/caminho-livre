@@ -1,12 +1,19 @@
+import 'dart:convert';
+
+import 'package:firebase_auth/firebase_auth.dart';
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
 
 import '../data/queries.dart';
 import '../models/user_profile.dart';
+import '../services/account_service.dart';
+import '../services/feedback_service.dart';
 import '../state/app_state.dart';
 import '../widgets/common.dart';
 import '../widgets/contribution.dart';
 import 'emergency_contacts_screen.dart';
 import 'login_screen.dart';
+import 'privacy_policy_screen.dart';
 import 'register_profile_screen.dart';
 
 /// Perfil, preferências de feedback assistivo, aparência e segurança.
@@ -257,14 +264,6 @@ class ProfileScreen extends StatelessWidget {
                       title: Text('Idioma'),
                       trailing: Text('Português (BR)'),
                     ),
-                    const Divider(height: 1),
-                    ListTile(
-                      minTileHeight: 64,
-                      leading: const Icon(Icons.privacy_tip_rounded),
-                      title: const Text('Privacidade dos dados'),
-                      trailing: const Icon(Icons.chevron_right_rounded),
-                      onTap: () => _showPrivacy(context),
-                    ),
                     if (state.recents.isNotEmpty) ...[
                       const Divider(height: 1),
                       ListTile(
@@ -275,6 +274,54 @@ class ProfileScreen extends StatelessWidget {
                           '${state.recents.length} guardado(s) só neste aparelho',
                         ),
                         onTap: state.clearRecents,
+                      ),
+                    ],
+                  ],
+                ),
+              ),
+              const SizedBox(height: 24),
+
+              const SectionTitle(
+                'Seus dados',
+                subtitle:
+                    'Veja o que guardamos, baixe uma cópia ou exclua a conta.',
+              ),
+              Card(
+                child: Column(
+                  children: [
+                    ListTile(
+                      minTileHeight: 64,
+                      leading: const Icon(Icons.privacy_tip_rounded),
+                      title: const Text('Política de privacidade'),
+                      trailing: const Icon(Icons.chevron_right_rounded),
+                      onTap: () => PrivacyPolicyScreen.open(context),
+                    ),
+                    if (state.isRegistered) ...[
+                      const Divider(height: 1),
+                      ListTile(
+                        minTileHeight: 64,
+                        leading: const Icon(Icons.download_rounded),
+                        title: const Text('Baixar meus dados'),
+                        subtitle: const Text(
+                          'Uma cópia de tudo o que está na sua conta.',
+                        ),
+                        onTap: () => _exportData(context),
+                      ),
+                      const Divider(height: 1),
+                      ListTile(
+                        minTileHeight: 64,
+                        leading: Icon(
+                          Icons.no_accounts_rounded,
+                          color: scheme.error,
+                        ),
+                        title: Text(
+                          'Excluir minha conta',
+                          style: TextStyle(
+                            color: scheme.error,
+                            fontWeight: FontWeight.w700,
+                          ),
+                        ),
+                        onTap: () => _deleteAccount(context),
                       ),
                     ],
                   ],
@@ -329,24 +376,188 @@ class ProfileScreen extends StatelessWidget {
     if (ok == true) await state.signOut();
   }
 
-  void _showPrivacy(BuildContext context) {
-    showDialog<void>(
+  Future<void> _exportData(BuildContext context) async {
+    final state = AppState.instance;
+    state.announce('Juntando seus dados...');
+    final String text;
+    try {
+      final data = await AccountService.export(state.user!);
+      text = const JsonEncoder.withIndent('  ').convert({
+        ...data,
+        'noAparelho': {
+          'perfil': state.profile.toJson(),
+          'contatosDeEmergencia': state.contacts
+              .map((c) => c.toJson())
+              .toList(),
+        },
+      });
+    } catch (_) {
+      state.announce(
+        'Não foi possível buscar seus dados agora. Verifique a conexão.',
+        tone: AlertTone.warning,
+      );
+      return;
+    }
+    if (!context.mounted) return;
+    await showDialog<void>(
       context: context,
       builder: (context) => AlertDialog(
-        title: const Text('Privacidade dos dados'),
-        content: const Text(
-          'Seu perfil assistivo é opcional e fica na sua conta apenas para '
-          'adaptar rotas e alertas. Contatos de emergência ficam somente neste '
-          'aparelho. Registros de obstáculos são públicos, mas não mostram '
-          'quem os enviou.',
+        title: const Text('Seus dados'),
+        content: SizedBox(
+          width: 560,
+          child: SingleChildScrollView(
+            child: SelectableText(
+              text,
+              style: const TextStyle(fontFamily: 'monospace', fontSize: 12),
+            ),
+          ),
         ),
         actions: [
-          FilledButton(
+          TextButton(
             onPressed: () => Navigator.of(context).pop(),
-            child: const Text('Entendi'),
+            child: const Text('Fechar'),
+          ),
+          FilledButton.icon(
+            onPressed: () async {
+              await Clipboard.setData(ClipboardData(text: text));
+              state.announce(
+                'Dados copiados. Cole em um e-mail ou documento para guardar.',
+              );
+            },
+            icon: const Icon(Icons.copy_rounded),
+            label: const Text('Copiar'),
           ),
         ],
       ),
+    );
+  }
+
+  Future<void> _deleteAccount(BuildContext context) async {
+    final ok = await showDialog<bool>(
+      context: context,
+      builder: (_) => const _DeleteAccountDialog(),
+    );
+    if (ok == true) {
+      await AppState.instance.forgetAccount();
+      AppState.instance.announce('Sua conta foi excluída.');
+    }
+  }
+}
+
+/// Confirmação da exclusão: senha (exigida pelo Firebase) e a escolha sobre
+/// os registros públicos.
+class _DeleteAccountDialog extends StatefulWidget {
+  const _DeleteAccountDialog();
+
+  @override
+  State<_DeleteAccountDialog> createState() => _DeleteAccountDialogState();
+}
+
+class _DeleteAccountDialogState extends State<_DeleteAccountDialog> {
+  final _password = TextEditingController();
+  var _deleteRecords = false;
+  var _busy = false;
+  String? _error;
+
+  @override
+  void dispose() {
+    _password.dispose();
+    super.dispose();
+  }
+
+  Future<void> _confirm() async {
+    if (_password.text.isEmpty) {
+      setState(() => _error = 'Digite sua senha para confirmar.');
+      return;
+    }
+    setState(() {
+      _busy = true;
+      _error = null;
+    });
+    try {
+      await AccountService.deleteAccount(
+        password: _password.text,
+        deleteRecords: _deleteRecords,
+        answered: AppState.instance.answeredValidations,
+      );
+      if (mounted) Navigator.of(context).pop(true);
+    } on FirebaseAuthException catch (e) {
+      setState(() {
+        _busy = false;
+        _error = switch (e.code) {
+          'wrong-password' || 'invalid-credential' => 'Senha incorreta.',
+          'too-many-requests' => 'Muitas tentativas. Tente mais tarde.',
+          _ => 'Não foi possível excluir agora. Tente de novo.',
+        };
+      });
+    } catch (_) {
+      setState(() {
+        _busy = false;
+        _error =
+            'Não foi possível excluir agora. Verifique a conexão e tente '
+            'de novo.';
+      });
+    }
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final scheme = Theme.of(context).colorScheme;
+    return AlertDialog(
+      icon: Icon(Icons.no_accounts_rounded, color: scheme.error),
+      title: const Text('Excluir sua conta?'),
+      content: SingleChildScrollView(
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            const Text(
+              'Isso apaga para sempre seu login, seu perfil, seu perfil de '
+              'guia e seus pedidos de acompanhamento. Não dá para desfazer.',
+            ),
+            const SizedBox(height: 8),
+            CheckboxListTile(
+              contentPadding: EdgeInsets.zero,
+              controlAffinity: ListTileControlAffinity.leading,
+              value: _deleteRecords,
+              onChanged: _busy
+                  ? null
+                  : (v) => setState(() => _deleteRecords = v ?? false),
+              title: const Text('Apagar também meus registros no mapa'),
+              subtitle: const Text(
+                'Se ficarem, continuam ajudando outras pessoas e não terão '
+                'ligação com nenhuma conta.',
+              ),
+            ),
+            const SizedBox(height: 8),
+            TextField(
+              controller: _password,
+              obscureText: true,
+              enabled: !_busy,
+              autofillHints: const [AutofillHints.password],
+              decoration: InputDecoration(
+                labelText: 'Sua senha',
+                errorText: _error,
+              ),
+              onSubmitted: (_) => _confirm(),
+            ),
+          ],
+        ),
+      ),
+      actions: [
+        TextButton(
+          onPressed: _busy ? null : () => Navigator.of(context).pop(false),
+          child: const Text('Cancelar'),
+        ),
+        FilledButton(
+          style: FilledButton.styleFrom(
+            backgroundColor: scheme.error,
+            foregroundColor: scheme.onError,
+          ),
+          onPressed: _busy ? null : _confirm,
+          child: Text(_busy ? 'Excluindo...' : 'Excluir conta'),
+        ),
+      ],
     );
   }
 }

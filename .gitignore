@@ -56,3 +56,7 @@ work_mumu*.png
 .vscode/
 .claude/
 android/local.properties
+
+# Ferramentas Node
+node_modules/
+*-firebase-adminsdk-*.json
