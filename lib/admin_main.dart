@@ -2,8 +2,14 @@ import 'package:cloud_firestore/cloud_firestore.dart';
 import 'package:firebase_auth/firebase_auth.dart';
 import 'package:firebase_core/firebase_core.dart';
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
+import 'package:latlong2/latlong.dart';
 
 import 'firebase_options.dart';
+import 'models/community.dart';
+import 'services/city_report.dart';
+import 'services/geo.dart';
+import 'services/geohash.dart';
 
 const administratorEmail = 'edwardcastro2014@gmail.com';
 
@@ -315,6 +321,10 @@ class AdminDashboardScreen extends StatelessWidget {
                       );
                     },
                   ),
+                  const SizedBox(height: 16),
+                  const _RegionIndexCard(),
+                  const SizedBox(height: 16),
+                  const _CityReportCard(),
                   const SizedBox(height: 28),
                   Text(
                     'Fila de análise',
@@ -626,4 +636,303 @@ String _loginError(String code) {
     return 'E-mail ou senha inválidos.';
   }
   return 'Não foi possível entrar com esta conta.';
+}
+
+/// Grava o `geohash` nos registros antigos, que foram criados antes do mapa
+/// passar a carregar por região. Sem ele, esses registros não aparecem.
+class _RegionIndexCard extends StatefulWidget {
+  const _RegionIndexCard();
+
+  @override
+  State<_RegionIndexCard> createState() => _RegionIndexCardState();
+}
+
+class _RegionIndexCardState extends State<_RegionIndexCard> {
+  int? _missing;
+  var _busy = false;
+  String? _message;
+
+  @override
+  void initState() {
+    super.initState();
+    _count();
+  }
+
+  Future<List<DocumentSnapshot<Map<String, dynamic>>>> _withoutIndex() async {
+    final db = FirebaseFirestore.instance;
+    final snaps = await Future.wait([
+      db.collection('occurrences').get(),
+      db.collection('segments').get(),
+    ]);
+    return [
+      for (final s in snaps)
+        for (final d in s.docs)
+          if (d.data()['geohash'] is! String) d,
+    ];
+  }
+
+  Future<void> _count() async {
+    try {
+      final docs = await _withoutIndex();
+      if (mounted) setState(() => _missing = docs.length);
+    } catch (_) {
+      if (mounted) setState(() => _message = 'Não foi possível contar.');
+    }
+  }
+
+  static LatLng? _pointOf(Map<String, dynamic> data) {
+    final lat = data['latitude'], lng = data['longitude'];
+    if (lat is num && lng is num) {
+      return LatLng(lat.toDouble(), lng.toDouble());
+    }
+    final points = [
+      for (final p in data['points'] as List<dynamic>? ?? const [])
+        if (p is GeoPoint) LatLng(p.latitude, p.longitude),
+    ];
+    if (points.length < 2) return null;
+    final cum = Geo.cumulative(points);
+    return Geo.pointAt(points, cum, cum.last / 2);
+  }
+
+  Future<void> _run() async {
+    setState(() {
+      _busy = true;
+      _message = null;
+    });
+    var done = 0;
+    try {
+      final docs = await _withoutIndex();
+      final batch = FirebaseFirestore.instance.batch();
+      for (final d in docs) {
+        final p = _pointOf(d.data()!);
+        if (p == null) continue;
+        batch.update(d.reference, {'geohash': Geohash.encode(p)});
+        done++;
+      }
+      if (done > 0) await batch.commit();
+      _message = '$done registro(s) atualizados.';
+    } catch (_) {
+      _message = 'Falhou. Confira se as regras novas foram publicadas.';
+    }
+    if (!mounted) return;
+    setState(() => _busy = false);
+    await _count();
+  }
+
+  /// Recalcula `confirmCount`/`contestCount` pelos votos gravados (para
+  /// registros de antes das contagens existirem).
+  Future<void> _recount() async {
+    setState(() {
+      _busy = true;
+      _message = null;
+    });
+    var changed = 0;
+    try {
+      final db = FirebaseFirestore.instance;
+      final snaps = await Future.wait([
+        db.collection('occurrences').get(),
+        db.collection('segments').get(),
+      ]);
+      final batch = db.batch();
+      for (final s in snaps) {
+        for (final d in s.docs) {
+          final votes = await d.reference.collection('feedback').get();
+          final yes = votes.docs
+              .where((v) => v.data()['type'] == 'confirmar')
+              .length;
+          final no = votes.docs
+              .where((v) => v.data()['type'] == 'contestar')
+              .length;
+          if (d.data()['confirmCount'] == yes &&
+              d.data()['contestCount'] == no) {
+            continue;
+          }
+          batch.update(d.reference, {'confirmCount': yes, 'contestCount': no});
+          changed++;
+        }
+      }
+      if (changed > 0) await batch.commit();
+      _message = 'Contagens conferidas: $changed registro(s) corrigidos.';
+    } catch (_) {
+      _message = 'Falhou. Confira se as regras novas foram publicadas.';
+    }
+    if (mounted) setState(() => _busy = false);
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final missing = _missing;
+    return Card(
+      child: Padding(
+        padding: const EdgeInsets.only(bottom: 8),
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          children: [
+            ListTile(
+              leading: const Icon(Icons.build_circle_outlined),
+              title: const Text('Manutenção do mapa'),
+              subtitle: Text(
+                _message ??
+                    (missing == null
+                        ? 'Verificando registros...'
+                        : missing == 0
+                        ? 'Todos os registros têm índice de região.'
+                        : '$missing registro(s) sem índice de região não '
+                              'aparecem no mapa.'),
+              ),
+            ),
+            Padding(
+              padding: const EdgeInsets.symmetric(horizontal: 16),
+              child: Wrap(
+                spacing: 8,
+                runSpacing: 8,
+                children: [
+                  if (missing != null && missing > 0)
+                    FilledButton.icon(
+                      onPressed: _busy ? null : _run,
+                      icon: const Icon(Icons.grid_on_rounded),
+                      label: const Text('Gerar índice de região'),
+                    ),
+                  OutlinedButton.icon(
+                    onPressed: _busy ? null : _recount,
+                    icon: const Icon(Icons.how_to_vote_outlined),
+                    label: const Text('Recontar confirmações'),
+                  ),
+                ],
+              ),
+            ),
+          ],
+        ),
+      ),
+    );
+  }
+}
+
+/// Relatório para a prefeitura: problemas em aberto mais confirmados.
+class _CityReportCard extends StatefulWidget {
+  const _CityReportCard();
+
+  @override
+  State<_CityReportCard> createState() => _CityReportCardState();
+}
+
+class _CityReportCardState extends State<_CityReportCard> {
+  late Future<List<CityRow>> _rows = _load();
+
+  Future<List<CityRow>> _load() async {
+    final db = FirebaseFirestore.instance;
+    final snaps = await Future.wait([
+      db.collection('occurrences').get(),
+      db.collection('segments').get(),
+    ]);
+    return CityReport.rows(
+      snaps[0].docs
+          .map(CommunityReport.fromFirestore)
+          .whereType<CommunityReport>()
+          .toList(),
+      snaps[1].docs
+          .map(CommunitySegment.fromFirestore)
+          .whereType<CommunitySegment>()
+          .toList(),
+    );
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final theme = Theme.of(context);
+    return Card(
+      child: Padding(
+        padding: const EdgeInsets.all(16),
+        child: FutureBuilder<List<CityRow>>(
+          future: _rows,
+          builder: (context, snap) {
+            final rows = snap.data ?? const <CityRow>[];
+            return Column(
+              crossAxisAlignment: CrossAxisAlignment.stretch,
+              children: [
+                Row(
+                  children: [
+                    const Icon(Icons.account_balance_rounded),
+                    const SizedBox(width: 10),
+                    Expanded(
+                      child: Text(
+                        'Relatório para a prefeitura',
+                        style: theme.textTheme.titleLarge?.copyWith(
+                          fontWeight: FontWeight.w800,
+                        ),
+                      ),
+                    ),
+                    IconButton(
+                      tooltip: 'Atualizar',
+                      onPressed: () => setState(() => _rows = _load()),
+                      icon: const Icon(Icons.refresh_rounded),
+                    ),
+                  ],
+                ),
+                const Text(
+                  'Problemas em aberto, do mais grave e mais confirmado para '
+                  'o menos. Copie em CSV para abrir no Excel e enviar à '
+                  'prefeitura.',
+                ),
+                const SizedBox(height: 12),
+                if (snap.hasError)
+                  const Text('Não foi possível carregar o relatório.')
+                else if (!snap.hasData)
+                  const Center(child: CircularProgressIndicator())
+                else if (rows.isEmpty)
+                  const Text('Nenhum problema em aberto.')
+                else ...[
+                  for (final r in rows.take(20))
+                    ListTile(
+                      contentPadding: EdgeInsets.zero,
+                      leading: Icon(
+                        r.level.icon,
+                        color: r.level.color(context),
+                      ),
+                      title: Text(
+                        '${r.problem} • ${r.kind}',
+                        style: const TextStyle(fontWeight: FontWeight.w700),
+                      ),
+                      subtitle: Text(
+                        [
+                          if (r.address.isNotEmpty) r.address,
+                          '${r.confirmations} confirmação(ões)',
+                          if (r.openDays != null)
+                            '${r.openDays} dias em aberto',
+                          if (r.outdated) 'possivelmente desatualizado',
+                        ].join(' • '),
+                      ),
+                    ),
+                  if (rows.length > 20)
+                    Text('E mais ${rows.length - 20} no CSV.'),
+                  const SizedBox(height: 8),
+                  Align(
+                    alignment: Alignment.centerLeft,
+                    child: FilledButton.icon(
+                      onPressed: () async {
+                        await Clipboard.setData(
+                          ClipboardData(text: CityReport.csv(rows)),
+                        );
+                        if (!context.mounted) return;
+                        ScaffoldMessenger.of(context).showSnackBar(
+                          SnackBar(
+                            content: Text(
+                              '${rows.length} linha(s) copiadas. Cole numa '
+                              'planilha ou salve como .csv.',
+                            ),
+                          ),
+                        );
+                      },
+                      icon: const Icon(Icons.copy_rounded),
+                      label: const Text('Copiar CSV'),
+                    ),
+                  ),
+                ],
+              ],
+            );
+          },
+        ),
+      ),
+    );
+  }
 }

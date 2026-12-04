@@ -17,6 +17,8 @@ class Freshness {
     this.updatedAt,
     this.lastConfirmedAt,
     this.lastContestedAt,
+    this.confirmCount = 0,
+    this.contestCount = 0,
   });
 
   final DateTime? createdAt;
@@ -60,8 +62,14 @@ class Freshness {
       updatedAt: date('updatedAt'),
       lastConfirmedAt: date('lastConfirmedAt'),
       lastContestedAt: date('lastContestedAt'),
+      confirmCount: (data['confirmCount'] as num?)?.toInt() ?? 0,
+      contestCount: (data['contestCount'] as num?)?.toInt() ?? 0,
     );
   }
+
+  /// Quantas pessoas disseram "Ainda existe" e "Foi resolvido".
+  final int confirmCount;
+  final int contestCount;
 }
 
 /// Partes comuns a pontos e trechos registrados pela comunidade.

@@ -31,7 +31,9 @@ service cloud.firestore {
           || (data.conditions is list
             && data.conditions.size() >= 1
             && data.conditions.size() <= 12))
-        && (!('hasPhoto' in data) || data.hasPhoto is bool);
+        && (!('hasPhoto' in data) || data.hasPhoto is bool)
+        && (!('geohash' in data)
+          || (data.geohash is string && data.geohash.size() <= 12));
     }
 
     // Quem envia publica direto (com nível) ou deixa pendente (versão antiga).
@@ -42,16 +44,38 @@ service cloud.firestore {
     }
 
     // Validação coletiva: qualquer pessoa cadastrada pode registrar a data da
-    // última confirmação ou contestação, e nada mais.
-    function communityValidation() {
+    // última confirmação ou contestação e mover as contagens, e nada mais.
+    function communityValidation(collection, recordId) {
       return registeredUser()
         && visibleStatus(resource.data)
         && request.resource.data.diff(resource.data).affectedKeys()
-          .hasOnly(['lastConfirmedAt', 'lastContestedAt'])
+          .hasOnly(['lastConfirmedAt', 'lastContestedAt', 'confirmCount', 'contestCount'])
         && (!('lastConfirmedAt' in request.resource.data.diff(resource.data).affectedKeys())
           || request.resource.data.lastConfirmedAt == request.time)
         && (!('lastContestedAt' in request.resource.data.diff(resource.data).affectedKeys())
-          || request.resource.data.lastContestedAt == request.time);
+          || request.resource.data.lastContestedAt == request.time)
+        && validCounters(/databases/$(database)/documents/$(collection)/$(recordId)/feedback/$(request.auth.uid));
+    }
+
+    function voteOf(data, type) {
+      return data != null && data.type == type ? 1 : 0;
+    }
+
+    function countOf(data, field) {
+      return field in data ? data[field] : 0;
+    }
+
+    // As contagens só mudam junto com o voto da pessoa no mesmo envio: voto
+    // novo soma 1; trocar de opinião tira de um lado e põe no outro.
+    function validCounters(feedbackPath) {
+      let before = exists(feedbackPath) ? get(feedbackPath).data : null;
+      let after = existsAfter(feedbackPath) ? getAfter(feedbackPath).data : null;
+      let dConfirm = voteOf(after, 'confirmar') - voteOf(before, 'confirmar');
+      let dContest = voteOf(after, 'contestar') - voteOf(before, 'contestar');
+      return countOf(request.resource.data, 'confirmCount')
+          == countOf(resource.data, 'confirmCount') + dConfirm
+        && countOf(request.resource.data, 'contestCount')
+          == countOf(resource.data, 'contestCount') + dContest;
     }
 
     function validFeedback(userId) {
@@ -103,6 +127,7 @@ service cloud.firestore {
           'conditions',
           'createdAt',
           'description',
+          'geohash',
           'hasPhoto',
           'latitude',
           'longitude',
@@ -152,9 +177,12 @@ service cloud.firestore {
             'status',
             'severity',
             'adminNote',
-            'updatedAt'
+            'updatedAt',
+            'geohash',
+            'confirmCount',
+            'contestCount'
           ]))
-        || communityValidation();
+        || communityValidation('occurrences', occurrenceId);
       allow delete: if admin() || ownsRecord();
 
       match /feedback/{userId} {
@@ -202,14 +230,15 @@ service cloud.firestore {
         && request.resource.data.keys().hasOnly([
           'points', 'description', 'createdAt', 'reporterId', 'status',
           'suggestedSeverity', 'severity', 'conditions', 'address',
-          'lengthMeters', 'hasPhoto'
+          'lengthMeters', 'hasPhoto', 'geohash'
         ])
         && withinQuota();
       allow update: if (admin()
           && request.resource.data.diff(resource.data).affectedKeys().hasOnly([
-            'status', 'severity', 'adminNote', 'updatedAt'
+            'status', 'severity', 'adminNote', 'updatedAt', 'geohash',
+            'confirmCount', 'contestCount'
           ]))
-        || communityValidation();
+        || communityValidation('segments', segmentId);
       allow delete: if admin() || ownsRecord();
 
       match /feedback/{userId} {

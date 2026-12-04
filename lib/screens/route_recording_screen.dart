@@ -7,12 +7,15 @@ import 'package:geolocator/geolocator.dart';
 import 'package:latlong2/latlong.dart';
 
 import '../services/feedback_service.dart';
+import '../data/queries.dart';
+import '../services/duplicate_service.dart';
 import '../services/geo.dart';
 import '../services/location_service.dart';
 import '../services/screen_awake.dart';
 import '../services/voice_input_service.dart';
 import '../state/app_state.dart';
 import '../widgets/common.dart';
+import '../widgets/contribution.dart';
 import '../widgets/map_layers.dart';
 import 'contribution_details_screen.dart';
 
@@ -247,6 +250,15 @@ class _RouteRecordingScreenState extends State<RouteRecordingScreen> {
   }
 
   Future<void> _details() async {
+    final choice = await askAboutDuplicates(
+      context,
+      Duplicates.forLine(_points, RegionFeed.instance.segments),
+    );
+    if (!mounted || choice == DuplicateChoice.cancel) return;
+    if (choice == DuplicateChoice.confirmedExisting) {
+      Navigator.of(context).pop();
+      return;
+    }
     final sent = await Navigator.of(context).push<bool>(
       MaterialPageRoute(
         builder: (_) => ContributionDetailsScreen(line: List.of(_points)),

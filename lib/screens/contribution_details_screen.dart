@@ -11,6 +11,7 @@ import '../models/indicator.dart';
 import '../services/account_service.dart';
 import '../services/feedback_service.dart';
 import '../services/geo.dart';
+import '../services/geohash.dart';
 import '../services/outbox.dart';
 import '../services/route_service.dart';
 import '../services/voice_input_service.dart';
@@ -136,6 +137,12 @@ class _ContributionDetailsScreenState extends State<ContributionDetailsScreen> {
     }
   }
 
+  /// Ponto do meio do trecho (pela distância), usado no índice de região.
+  static LatLng _middle(List<LatLng> line) {
+    final cum = Geo.cumulative(line);
+    return Geo.pointAt(line, cum, cum.last / 2);
+  }
+
   List<LatLng> _sampled(List<LatLng> points) {
     // O Firestore aceita até 500 pontos por trecho.
     if (points.length <= 500) return points;
@@ -193,12 +200,14 @@ class _ContributionDetailsScreenState extends State<ContributionDetailsScreen> {
                   [p.latitude, p.longitude],
               ],
               'lengthMeters': _length.round(),
+              'geohash': Geohash.encode(_middle(widget.line!)),
             }
           : {
               ...common,
               'category': conditions.first,
               'latitude': widget.point!.latitude,
               'longitude': widget.point!.longitude,
+              'geohash': Geohash.encode(widget.point!),
             },
     );
     try {

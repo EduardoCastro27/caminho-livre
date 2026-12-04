@@ -1,6 +1,11 @@
+import 'dart:async';
+
 import 'package:cloud_firestore/cloud_firestore.dart';
+import 'package:latlong2/latlong.dart';
 
 import '../models/community.dart';
+import '../services/geo.dart';
+import '../services/geohash.dart';
 
 /// Consultas Firestore compartilhadas pela interface.
 ///
@@ -109,6 +114,165 @@ class AppQueries {
       return snap.count ?? 0;
     } catch (_) {
       return 0;
+    }
+  }
+}
+
+/// Registros da comunidade ao redor de um ponto, carregados por região.
+///
+/// Em vez de baixar os mais recentes da cidade inteira, consulta só as faixas
+/// de geohash que cobrem [loadRadius] em volta do foco (a pessoa ou o ponto
+/// do mapa que ela está olhando). Ao andar ou arrastar o mapa para longe, as
+/// consultas são refeitas.
+class RegionFeed {
+  RegionFeed._();
+
+  static final RegionFeed instance = RegionFeed._();
+
+  /// Cobre o maior raio de cobertura (5 km) com folga.
+  static const loadRadius = 6000.0;
+
+  /// Trechos são indexados pelo ponto do meio; a folga cobre a outra ponta.
+  static const segmentPadding = 1500.0;
+
+  static const _perQuery = 200;
+
+  FirebaseFirestore get _db => FirebaseFirestore.instance;
+
+  LatLng? _center;
+  final _subs = <StreamSubscription<Object?>>[];
+  final _reportParts = <int, List<CommunityReport>>{};
+  final _segmentParts = <int, List<CommunitySegment>>{};
+
+  List<CommunityReport> reports = const [];
+  List<CommunitySegment> segments = const [];
+
+  final _reports = StreamController<List<CommunityReport>>.broadcast();
+  final _segments = StreamController<List<CommunitySegment>>.broadcast();
+
+  Stream<List<CommunityReport>> get reportsStream => _reports.stream;
+  Stream<List<CommunitySegment>> get segmentsStream => _segments.stream;
+
+  LatLng? get center => _center;
+
+  /// Faixas de consulta de uma coleção ao redor de [center].
+  static Iterable<Query<Map<String, dynamic>>> regionQueries(
+    FirebaseFirestore db,
+    String collection,
+    LatLng center,
+    double radius,
+  ) => Geohash.queryBounds(center, radius).map(
+    (b) => db
+        .collection(collection)
+        .where('status', whereIn: publishedStatuses)
+        .orderBy('geohash')
+        .startAt([b.$1])
+        .endBefore([b.$2])
+        .limit(_perQuery),
+  );
+
+  /// Muda o foco. Só refaz as consultas quando o novo ponto se afasta do
+  /// atual, para não recarregar a cada passo.
+  void focus(LatLng point) {
+    final c = _center;
+    if (c != null && Geo.meters(c, point) < loadRadius * 0.4) return;
+    _center = point;
+    for (final s in _subs) {
+      unawaited(s.cancel());
+    }
+    _subs.clear();
+    _reportParts.clear();
+    _segmentParts.clear();
+
+    var i = 0;
+    for (final q in regionQueries(_db, 'occurrences', point, loadRadius)) {
+      final key = i++;
+      _subs.add(
+        q.snapshots().listen((snap) {
+          _reportParts[key] = snap.docs
+              .map(CommunityReport.fromFirestore)
+              .whereType<CommunityReport>()
+              .toList();
+          reports = _merge(_reportParts.values, (r) => r.id);
+          _reports.add(reports);
+        }, onError: (_) {}),
+      );
+    }
+    i = 0;
+    for (final q in regionQueries(
+      _db,
+      'segments',
+      point,
+      loadRadius + segmentPadding,
+    )) {
+      final key = i++;
+      _subs.add(
+        q.snapshots().listen((snap) {
+          _segmentParts[key] = snap.docs
+              .map(CommunitySegment.fromFirestore)
+              .whereType<CommunitySegment>()
+              .toList();
+          segments = _merge(_segmentParts.values, (s) => s.id);
+          _segments.add(segments);
+        }, onError: (_) {}),
+      );
+    }
+  }
+
+  static List<T> _merge<T>(Iterable<List<T>> parts, String Function(T) id) {
+    final seen = <String>{};
+    return [
+      for (final part in parts)
+        for (final item in part)
+          if (seen.add(id(item))) item,
+    ];
+  }
+
+  /// Leitura única para calcular rotas entre [from] e [to].
+  Future<(List<CommunityReport>, List<CommunitySegment>)> between(
+    LatLng from,
+    LatLng to,
+  ) async {
+    final mid = LatLng(
+      (from.latitude + to.latitude) / 2,
+      (from.longitude + to.longitude) / 2,
+    );
+    final radius = Geo.meters(from, to) / 2 + 600;
+    try {
+      final results = await Future.wait([
+        for (final q in regionQueries(_db, 'occurrences', mid, radius)) q.get(),
+      ]);
+      final segResults = await Future.wait([
+        for (final q in regionQueries(
+          _db,
+          'segments',
+          mid,
+          radius + segmentPadding,
+        ))
+          q.get(),
+      ]);
+      return (
+        _merge(
+          results.map(
+            (s) => s.docs
+                .map(CommunityReport.fromFirestore)
+                .whereType<CommunityReport>()
+                .toList(),
+          ),
+          (r) => r.id,
+        ),
+        _merge(
+          segResults.map(
+            (s) => s.docs
+                .map(CommunitySegment.fromFirestore)
+                .whereType<CommunitySegment>()
+                .toList(),
+          ),
+          (s) => s.id,
+        ),
+      );
+    } catch (_) {
+      return (const <CommunityReport>[], const <CommunitySegment>[]);
     }
   }
 }

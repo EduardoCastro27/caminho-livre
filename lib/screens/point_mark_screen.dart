@@ -2,9 +2,12 @@ import 'package:flutter/material.dart';
 import 'package:flutter_map/flutter_map.dart';
 import 'package:latlong2/latlong.dart';
 
+import '../data/queries.dart';
+import '../services/duplicate_service.dart';
 import '../services/location_service.dart';
 import '../state/app_state.dart';
 import '../widgets/common.dart';
+import '../widgets/contribution.dart';
 import '../widgets/map_layers.dart';
 import 'contribution_details_screen.dart';
 
@@ -53,6 +56,16 @@ class _PointMarkScreenState extends State<PointMarkScreen> {
       point = _map.camera.center;
     } catch (_) {
       point = _me ?? LocationService.fallbackCenter;
+    }
+    final feed = RegionFeed.instance;
+    final choice = await askAboutDuplicates(
+      context,
+      Duplicates.forPoint(point, feed.reports, feed.segments),
+    );
+    if (!mounted || choice == DuplicateChoice.cancel) return;
+    if (choice == DuplicateChoice.confirmedExisting) {
+      Navigator.of(context).pop();
+      return;
     }
     final sent = await Navigator.of(context).push<bool>(
       MaterialPageRoute(

@@ -216,7 +216,7 @@ class _ActiveNavigationScreenState extends State<ActiveNavigationScreen> {
     setState(() => _recalculating = true);
     try {
       final (reports, segments) = _state.firebaseReady
-          ? await AppQueries.instance.communityData()
+          ? await RegionFeed.instance.between(from, _route.points.last)
           : (const <Never>[], const <Never>[]);
       final plans = await _service.plan(
         from: from,

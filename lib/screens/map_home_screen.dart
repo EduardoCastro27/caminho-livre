@@ -84,14 +84,19 @@ class _MapHomeScreenState extends State<MapHomeScreen> {
     _state.addListener(_onState);
     _startLocation();
     if (_state.firebaseReady) {
-      _reportsSub = AppQueries.instance.reports.listen((r) {
+      final feed = RegionFeed.instance;
+      _reports = feed.reports;
+      _segments = feed.segments;
+      // Enquanto o GPS não responde, carrega a região do centro padrão.
+      feed.focus(feed.center ?? LocationService.fallbackCenter);
+      _reportsSub = feed.reportsStream.listen((r) {
         setState(() {
           _reports = r;
           _reportsLoaded = true;
         });
         _checkSurroundings();
       }, onError: (_) {});
-      _segmentsSub = AppQueries.instance.segments.listen(
+      _segmentsSub = feed.segmentsStream.listen(
         (s) => setState(() => _segments = s),
         onError: (_) {},
       );
@@ -107,6 +112,7 @@ class _MapHomeScreenState extends State<MapHomeScreen> {
     if (!mounted) return;
     if (result.latLng != null) {
       final firstFix = _me == null;
+      if (_state.firebaseReady) RegionFeed.instance.focus(result.latLng!);
       setState(() {
         _me = result.latLng;
         _gpsNote = null;
@@ -128,6 +134,7 @@ class _MapHomeScreenState extends State<MapHomeScreen> {
   void _onPosition(Position p) {
     if (!mounted) return;
     final next = LatLng(p.latitude, p.longitude);
+    if (_state.firebaseReady) RegionFeed.instance.focus(next);
     final heading = NearbyService.heading(
       current: next,
       previous: _me,
@@ -256,6 +263,13 @@ class _MapHomeScreenState extends State<MapHomeScreen> {
         _camCenter = camera.center;
         _viewBounds = camera.visibleBounds;
       });
+      // Olhando outra área do mapa: carrega os registros de lá.
+      if (_state.firebaseReady) {
+        final me = _me;
+        RegionFeed.instance.focus(
+          _exploring || me == null ? camera.center : me,
+        );
+      }
     });
   }
 
@@ -388,7 +402,7 @@ class _MapHomeScreenState extends State<MapHomeScreen> {
     });
     try {
       final (reports, segments) = _state.firebaseReady
-          ? await AppQueries.instance.communityData()
+          ? await RegionFeed.instance.between(from, dest.point)
           : (_reports, _segments);
       final plans = await _routes.plan(
         from: from,

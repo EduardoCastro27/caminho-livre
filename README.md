@@ -107,6 +107,34 @@ O projeto Firebase é `caminho-livre-mvp-20261120`.
 flutter build apk --dart-define=TILE_URL="https://api.maptiler.com/maps/streets-v2/{z}/{x}/{y}.png?key=SUA_CHAVE" --dart-define=TILE_ATTRIBUTION="MapTiler © OpenStreetMap contributors" --dart-define=NOMINATIM_URL=https://seu-nominatim --dart-define=OSRM_URL=https://seu-osrm/route/v1/foot
 ```
 
+## iPhone (PWA)
+
+O app web pode ser instalado no iPhone: abra o endereço no Safari, toque em
+Compartilhar > "Adicionar à Tela de Início". Limitações do Safari: sem vibração
+e sem GPS com a tela apagada (por isso a tela fica acesa durante a gravação e a
+navegação). A voz começa a funcionar depois do primeiro toque.
+
+```powershell
+flutter build web --release
+firebase deploy --only hosting
+```
+
+## Mapa por região e relatório
+
+- Cada registro guarda `geohash` (`lib/services/geohash.dart`). O mapa carrega
+  só a região em volta da pessoa ou da área que ela está olhando
+  (`RegionFeed` em `lib/data/queries.dart`), usando os índices de
+  `firestore.indexes.json` (`firebase deploy --only firestore:indexes`).
+- Registros antigos sem `geohash` não aparecem: use "Gerar índice de região"
+  no portal de administração.
+- Ao marcar um ponto ou gravar um trecho onde já existe registro, o app
+  pergunta se é o mesmo problema e, se for, confirma o existente.
+- `confirmCount`/`contestCount` contam os votos; as regras só deixam mudar
+  junto com o voto da pessoa. "Recontar confirmações" no portal corrige os
+  registros antigos.
+- **Relatório para a prefeitura** (portal): problemas em aberto, vermelhos e
+  mais confirmados primeiro, com "Copiar CSV".
+
 ## Privacidade e segurança
 
 - **Dados de saúde** (condição, grau de dificuldade, auxílios) ficam só no

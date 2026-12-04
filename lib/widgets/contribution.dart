@@ -3,6 +3,7 @@ import 'package:flutter/material.dart';
 
 import '../models/community.dart';
 import '../models/indicator.dart';
+import '../services/geo.dart';
 import '../services/nearby_service.dart';
 import '../state/app_state.dart';
 import 'common.dart';
@@ -210,7 +211,12 @@ class FreshnessInfo extends StatelessWidget {
               Expanded(
                 child: Text(
                   '${confirmed ? 'Confirmado' : 'Atualizado'} em '
-                  '${formatDate(last)}',
+                  '${formatDate(last)}'
+                  '${switch (f.confirmCount) {
+                    0 => '',
+                    1 => ' • 1 pessoa confirmou',
+                    final n => ' • $n pessoas confirmaram',
+                  }}',
                   style: TextStyle(color: scheme.onSurfaceVariant),
                 ),
               ),
@@ -295,14 +301,15 @@ Future<bool> submitValidation(CommunityRecord record, String type) async {
       .collection(record.collection)
       .doc(record.id);
   try {
+    final mine = doc.collection('feedback').doc(state.user!.uid);
+    // Voto anterior: trocar de opinião move a contagem, repetir não soma.
+    final previous = (await mine.get()).data()?['type'] as String?;
     final batch = FirebaseFirestore.instance.batch()
-      ..set(doc.collection('feedback').doc(state.user!.uid), {
-        'type': type,
-        'createdAt': FieldValue.serverTimestamp(),
-      })
+      ..set(mine, {'type': type, 'createdAt': FieldValue.serverTimestamp()})
       ..update(doc, {
         type == 'confirmar' ? 'lastConfirmedAt' : 'lastContestedAt':
             FieldValue.serverTimestamp(),
+        ...voteCounterChanges(previous: previous, next: type),
       });
     await batch.commit();
     state.markAnswered('${record.collection}/${record.id}');
@@ -537,4 +544,143 @@ class RadiusPicker extends StatelessWidget {
       ),
     );
   }
+}
+
+/// O que a pessoa decidiu ao ver registros parecidos no mesmo lugar.
+enum DuplicateChoice { confirmedExisting, isNew, cancel }
+
+/// Pergunta se o problema já está registrado. Quando é o mesmo, confirma o
+/// existente (conta como "Ainda existe") em vez de criar um duplicado.
+Future<DuplicateChoice> askAboutDuplicates(
+  BuildContext context,
+  List<NearbyItem> items,
+) async {
+  if (items.isEmpty) return DuplicateChoice.isNew;
+  AppState.instance.announce(
+    items.length == 1
+        ? 'Já existe um registro aqui. Veja se é o mesmo problema.'
+        : 'Já existem registros aqui. Veja se algum é o mesmo problema.',
+  );
+  final choice = await showModalBottomSheet<DuplicateChoice>(
+    context: context,
+    isScrollControlled: true,
+    showDragHandle: true,
+    builder: (context) => _DuplicatesSheet(items: items),
+  );
+  return choice ?? DuplicateChoice.cancel;
+}
+
+class _DuplicatesSheet extends StatefulWidget {
+  const _DuplicatesSheet({required this.items});
+
+  final List<NearbyItem> items;
+
+  @override
+  State<_DuplicatesSheet> createState() => _DuplicatesSheetState();
+}
+
+class _DuplicatesSheetState extends State<_DuplicatesSheet> {
+  var _busy = false;
+
+  Future<void> _confirm(NearbyItem item) async {
+    setState(() => _busy = true);
+    final ok = await submitValidation(item.record, 'confirmar');
+    if (!mounted) return;
+    setState(() => _busy = false);
+    if (ok) Navigator.of(context).pop(DuplicateChoice.confirmedExisting);
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final theme = Theme.of(context);
+    return SafeArea(
+      child: SingleChildScrollView(
+        padding: const EdgeInsets.fromLTRB(20, 0, 20, 20),
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          children: [
+            Semantics(
+              header: true,
+              child: Text(
+                'Já existe um registro aqui',
+                style: theme.textTheme.titleLarge?.copyWith(
+                  fontWeight: FontWeight.w900,
+                ),
+              ),
+            ),
+            const SizedBox(height: 6),
+            const Text(
+              'Se for o mesmo problema, confirme o registro existente. Assim '
+              'o mapa fica mais confiável e sem repetições.',
+            ),
+            const SizedBox(height: 14),
+            for (final item in widget.items)
+              Card(
+                child: Padding(
+                  padding: const EdgeInsets.all(14),
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      Wrap(
+                        spacing: 8,
+                        crossAxisAlignment: WrapCrossAlignment.center,
+                        children: [
+                          IndicatorBadge(level: item.level, label: item.kind),
+                          Text(
+                            'a ${Geo.formatDistance(item.distance)}',
+                            style: const TextStyle(fontWeight: FontWeight.w700),
+                          ),
+                        ],
+                      ),
+                      const SizedBox(height: 6),
+                      Text(
+                        item.title,
+                        style: const TextStyle(fontWeight: FontWeight.w800),
+                      ),
+                      if (item.address.isNotEmpty) Text(item.address),
+                      FreshnessInfo(record: item.record),
+                      const SizedBox(height: 8),
+                      FilledButton.icon(
+                        onPressed: _busy ? null : () => _confirm(item),
+                        icon: const Icon(Icons.check_rounded),
+                        label: const Text('É este: confirmar que ainda existe'),
+                      ),
+                    ],
+                  ),
+                ),
+              ),
+            const SizedBox(height: 8),
+            OutlinedButton.icon(
+              onPressed: _busy
+                  ? null
+                  : () => Navigator.of(context).pop(DuplicateChoice.isNew),
+              icon: const Icon(Icons.add_rounded),
+              label: const Text('Não, é outro problema'),
+            ),
+            TextButton(
+              onPressed: _busy
+                  ? null
+                  : () => Navigator.of(context).pop(DuplicateChoice.cancel),
+              child: const Text('Cancelar'),
+            ),
+          ],
+        ),
+      ),
+    );
+  }
+}
+
+/// Mudanças em `confirmCount`/`contestCount` ao votar. As regras do Firestore
+/// conferem exatamente a mesma conta.
+Map<String, FieldValue> voteCounterChanges({
+  required String? previous,
+  required String next,
+}) {
+  if (previous == next) return const {};
+  String field(String type) =>
+      type == 'confirmar' ? 'confirmCount' : 'contestCount';
+  return {
+    field(next): FieldValue.increment(1),
+    if (previous != null) field(previous): FieldValue.increment(-1),
+  };
 }

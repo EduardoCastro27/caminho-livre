@@ -188,7 +188,10 @@ class _NearbyToValidateState extends State<_NearbyToValidate> {
   void initState() {
     super.initState();
     LocationService.current().then((r) {
-      if (mounted) setState(() => _me = r.latLng);
+      if (!mounted) return;
+      final me = r.latLng;
+      if (me != null) RegionFeed.instance.focus(me);
+      setState(() => _me = me);
     });
   }
 
@@ -197,9 +200,11 @@ class _NearbyToValidateState extends State<_NearbyToValidate> {
     final state = AppState.instance;
     final radius = state.alertRadius;
     return StreamBuilder<List<CommunityReport>>(
-      stream: AppQueries.instance.reports,
+      stream: RegionFeed.instance.reportsStream,
+      initialData: RegionFeed.instance.reports,
       builder: (context, reportSnap) => StreamBuilder<List<CommunitySegment>>(
-        stream: AppQueries.instance.segments,
+        stream: RegionFeed.instance.segmentsStream,
+        initialData: RegionFeed.instance.segments,
         builder: (context, segmentSnap) {
           final me = _me;
           // Só o que está dentro do raio e que a pessoa ainda não respondeu,
