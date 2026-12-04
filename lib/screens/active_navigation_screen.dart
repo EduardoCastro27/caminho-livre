@@ -10,6 +10,7 @@ import '../models/indicator.dart';
 import '../services/feedback_service.dart';
 import '../services/geo.dart';
 import '../services/location_service.dart';
+import '../services/screen_awake.dart';
 import '../services/route_service.dart';
 import '../state/app_state.dart';
 import '../widgets/common.dart';
@@ -75,6 +76,7 @@ class _ActiveNavigationScreenState extends State<ActiveNavigationScreen> {
     _gps?.cancel();
     _simulation?.cancel();
     FeedbackService.instance.stop();
+    unawaited(ScreenAwake.off());
     super.dispose();
   }
 
@@ -88,6 +90,7 @@ class _ActiveNavigationScreenState extends State<ActiveNavigationScreen> {
       }
       return;
     }
+    unawaited(ScreenAwake.on());
     _gps =
         LocationService.follow(
           distanceFilter: 3,

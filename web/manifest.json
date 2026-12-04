@@ -1,12 +1,17 @@
 {
-    "name": "caminho_livre",
-    "short_name": "caminho_livre",
-    "start_url": ".",
+    "name": "Caminho Livre",
+    "short_name": "Caminho Livre",
+    "id": "/",
+    "start_url": "/",
+    "scope": "/",
     "display": "standalone",
-    "background_color": "#FCF8FF",
+    "background_color": "#4C1D95",
     "theme_color": "#5B21B6",
-    "description": "A new Flutter project.",
-    "orientation": "portrait-primary",
+    "description": "GPS assistivo e colaborativo para pessoas com deficiência ou mobilidade reduzida.",
+    "lang": "pt-BR",
+    "dir": "ltr",
+    "orientation": "portrait",
+    "categories": ["navigation", "accessibility", "travel"],
     "prefer_related_applications": false,
     "icons": [
         {

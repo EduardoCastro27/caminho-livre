@@ -9,6 +9,7 @@ import 'package:latlong2/latlong.dart';
 import '../services/feedback_service.dart';
 import '../services/geo.dart';
 import '../services/location_service.dart';
+import '../services/screen_awake.dart';
 import '../services/voice_input_service.dart';
 import '../state/app_state.dart';
 import '../widgets/common.dart';
@@ -67,6 +68,7 @@ class _RouteRecordingScreenState extends State<RouteRecordingScreen> {
   void dispose() {
     _handsFree = false;
     _gps?.cancel();
+    unawaited(ScreenAwake.off());
     _ticker?.cancel();
     unawaited(VoiceInput.instance.stop());
     super.dispose();
@@ -109,6 +111,7 @@ class _RouteRecordingScreenState extends State<RouteRecordingScreen> {
 
   /// Liga o GPS somente enquanto a gravação está ativa.
   void _listen() {
+    unawaited(ScreenAwake.on());
     _gps?.cancel();
     _ticker?.cancel();
     _ticker = Timer.periodic(const Duration(seconds: 1), (_) {
@@ -151,6 +154,7 @@ class _RouteRecordingScreenState extends State<RouteRecordingScreen> {
   }
 
   void _stopSensors() {
+    unawaited(ScreenAwake.off());
     _gps?.cancel();
     _gps = null;
     _ticker?.cancel();
@@ -411,6 +415,21 @@ class _RouteRecordingScreenState extends State<RouteRecordingScreen> {
               ],
             ),
           ),
+        if (ScreenAwake.needed) ...[
+          Card(
+            color: theme.colorScheme.secondaryContainer,
+            child: const ListTile(
+              leading: Icon(Icons.phone_iphone_rounded),
+              title: Text('Mantenha o app aberto'),
+              subtitle: Text(
+                'No navegador (como no iPhone), a gravação para se a tela '
+                'apagar ou se você trocar de app. A tela fica acesa sozinha '
+                'enquanto grava.',
+              ),
+            ),
+          ),
+          const SizedBox(height: 8),
+        ],
         const SizedBox(height: 4),
         Row(
           children: [
