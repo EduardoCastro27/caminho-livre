@@ -58,7 +58,7 @@ service cloud.firestore {
     }
 
     function voteOf(data, type) {
-      return data != null && data.type == type ? 1 : 0;
+      return data.get('type', '') == type ? 1 : 0;
     }
 
     function countOf(data, field) {
@@ -68,8 +68,8 @@ service cloud.firestore {
     // As contagens só mudam junto com o voto da pessoa no mesmo envio: voto
     // novo soma 1; trocar de opinião tira de um lado e põe no outro.
     function validCounters(feedbackPath) {
-      let before = exists(feedbackPath) ? get(feedbackPath).data : null;
-      let after = existsAfter(feedbackPath) ? getAfter(feedbackPath).data : null;
+      let before = exists(feedbackPath) ? get(feedbackPath).data : {};
+      let after = existsAfter(feedbackPath) ? getAfter(feedbackPath).data : {};
       let dConfirm = voteOf(after, 'confirmar') - voteOf(before, 'confirmar');
       let dContest = voteOf(after, 'contestar') - voteOf(before, 'contestar');
       return countOf(request.resource.data, 'confirmCount')
