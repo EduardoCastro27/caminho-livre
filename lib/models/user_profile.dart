@@ -160,7 +160,6 @@ class UserProfile {
     this.feedback = const FeedbackPreferences(),
     this.avoidBlocked = true,
     this.healthConsent = false,
-    this.trustedGuides = const [],
   });
 
   final String name;
@@ -181,9 +180,6 @@ class UserProfile {
   /// condições, o grau de dificuldade e os auxílios. Sem ele, essas
   /// informações ficam só no aparelho.
   final bool healthConsent;
-
-  /// Guias de confiança (ids), mostrados primeiro na lista de guias.
-  final List<String> trustedGuides;
 
   bool get usesWheels =>
       conditions.contains('Cadeirante') ||
@@ -274,7 +270,6 @@ class UserProfile {
     FeedbackPreferences? feedback,
     bool? avoidBlocked,
     bool? healthConsent,
-    List<String>? trustedGuides,
   }) => UserProfile(
     name: name ?? this.name,
     email: email ?? this.email,
@@ -290,7 +285,6 @@ class UserProfile {
     feedback: feedback ?? this.feedback,
     avoidBlocked: avoidBlocked ?? this.avoidBlocked,
     healthConsent: healthConsent ?? this.healthConsent,
-    trustedGuides: trustedGuides ?? this.trustedGuides,
   );
 
   /// Campos de saúde (dados sensíveis pela LGPD). Só vão para a conta com
@@ -323,7 +317,6 @@ class UserProfile {
     'feedback': feedback.toJson(),
     'avoidBlocked': avoidBlocked,
     'healthConsent': healthConsent,
-    'trustedGuides': trustedGuides,
     // Mantido para compatibilidade com a primeira versão do perfil.
     'voiceGuidance': feedback.voice,
     if (healthConsent) ..._sensitive,
@@ -372,7 +365,6 @@ class UserProfile {
           : FeedbackPreferences(voice: json['voiceGuidance'] as bool? ?? true),
       avoidBlocked: json['avoidBlocked'] as bool? ?? true,
       healthConsent: json['healthConsent'] as bool? ?? false,
-      trustedGuides: list(json['trustedGuides']),
     );
   }
 }

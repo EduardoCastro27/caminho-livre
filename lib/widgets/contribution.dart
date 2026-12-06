@@ -539,7 +539,7 @@ class RecordPhotoButton extends StatelessWidget {
   }
 }
 
-/// Opções de raio de cobertura (500 m a 5 km).
+/// Opções de raio de cobertura (250 m a 1 km).
 class RadiusPicker extends StatelessWidget {
   const RadiusPicker({super.key});
 

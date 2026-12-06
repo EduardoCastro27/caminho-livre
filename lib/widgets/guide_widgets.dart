@@ -158,21 +158,27 @@ String _monthYear(DateTime d) {
   return '${months[d.month - 1]} de ${d.year}';
 }
 
-/// Cartão de um guia: dados básicos, selo, avaliações e ações.
+/// Cartão de um guia: dados básicos, selo, avaliações, distância e ações.
 class GuideProfileCard extends StatelessWidget {
   const GuideProfileCard({
     super.key,
     required this.guide,
     this.isMe = false,
-    this.trusted = false,
-    this.onToggleTrusted,
+    this.preferred = false,
+    this.distance,
+    this.onRemovePreferred,
     this.onRequest,
   });
 
   final GuideInfo guide;
   final bool isMe;
-  final bool trusted;
-  final VoidCallback? onToggleTrusted;
+
+  /// Guia de preferência de quem está vendo (vínculo confirmado).
+  final bool preferred;
+
+  /// Metros até o ponto de atendimento do guia, se conhecidos.
+  final double? distance;
+  final VoidCallback? onRemovePreferred;
   final VoidCallback? onRequest;
 
   @override
@@ -209,9 +215,16 @@ class GuideProfileCard extends StatelessWidget {
                           fontWeight: FontWeight.w800,
                         ),
                       ),
-                      if (guide.verified) ...[
+                      if (preferred || guide.verified) ...[
                         const SizedBox(height: 4),
-                        const VerifiedBadge(),
+                        Wrap(
+                          spacing: 6,
+                          runSpacing: 4,
+                          children: [
+                            if (preferred) const PreferredBadge(),
+                            if (guide.verified) const VerifiedBadge(),
+                          ],
+                        ),
                       ],
                       const SizedBox(height: 4),
                       Wrap(
@@ -227,22 +240,14 @@ class GuideProfileCard extends StatelessWidget {
                     ],
                   ),
                 ),
-                if (onToggleTrusted != null)
-                  IconButton(
-                    tooltip: trusted
-                        ? 'Tirar dos guias de confiança'
-                        : 'Marcar como guia de confiança',
-                    isSelected: trusted,
-                    icon: const Icon(Icons.favorite_border_rounded),
-                    selectedIcon: Icon(
-                      Icons.favorite_rounded,
-                      color: theme.colorScheme.error,
-                    ),
-                    onPressed: onToggleTrusted,
-                  ),
               ],
             ),
             const SizedBox(height: 10),
+            if (distance != null)
+              Text(
+                'Distância: ${distanceAndEta(distance!)}',
+                style: const TextStyle(fontWeight: FontWeight.w700),
+              ),
             Text(
               'Região: ${guide.region.isEmpty ? 'não informada' : guide.region}',
             ),
@@ -271,6 +276,11 @@ class GuideProfileCard extends StatelessWidget {
                 label: const Text('Pedir acompanhamento'),
               ),
             ],
+            if (onRemovePreferred != null)
+              TextButton(
+                onPressed: onRemovePreferred,
+                child: const Text('Deixar de ser guia de preferência'),
+              ),
           ],
         ),
       ),
@@ -397,6 +407,42 @@ class _RatingDialogState extends State<_RatingDialog> {
           child: const Text('Enviar avaliação'),
         ),
       ],
+    );
+  }
+}
+
+/// Selo "Guia de preferência".
+class PreferredBadge extends StatelessWidget {
+  const PreferredBadge({super.key});
+
+  @override
+  Widget build(BuildContext context) {
+    final scheme = Theme.of(context).colorScheme;
+    return Container(
+      padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 3),
+      decoration: BoxDecoration(
+        color: scheme.tertiaryContainer,
+        borderRadius: BorderRadius.circular(20),
+      ),
+      child: Row(
+        mainAxisSize: MainAxisSize.min,
+        children: [
+          Icon(
+            Icons.favorite_rounded,
+            size: 16,
+            color: scheme.onTertiaryContainer,
+          ),
+          const SizedBox(width: 4),
+          Text(
+            'Guia de preferência',
+            style: TextStyle(
+              fontSize: 13,
+              fontWeight: FontWeight.w700,
+              color: scheme.onTertiaryContainer,
+            ),
+          ),
+        ],
+      ),
     );
   }
 }

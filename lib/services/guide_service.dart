@@ -1,6 +1,9 @@
 import 'package:cloud_firestore/cloud_firestore.dart';
 import 'package:latlong2/latlong.dart';
 
+import 'geo.dart';
+import 'geohash.dart';
+
 /// Situações de um pedido de acompanhamento (`guideRequests`).
 const requestStatusLabels = {
   'pendente': 'Aguardando resposta',
@@ -16,6 +19,79 @@ const _openStatuses = ['pendente', 'aceito'];
 String formatRating(double value) =>
     value.toStringAsFixed(1).replaceAll('.', ',');
 
+/// A busca de guias usa sempre este raio a partir de quem pede, qualquer que
+/// seja o raio do mapa.
+const guideSearchRadius = 1000.0;
+
+/// Raios de atendimento que o guia pode escolher (até [guideSearchRadius]).
+const serviceRadiusOptions = <int>[250, 500, 750, 1000];
+
+/// Passo a pé de um guia até a pessoa (cerca de 4,5 km/h).
+const _walkMetersPerMinute = 75.0;
+
+/// Minutos estimados a pé (no mínimo 1).
+int walkMinutes(double meters) =>
+    (meters / _walkMetersPerMinute).ceil().clamp(1, 24 * 60);
+
+/// "~400 m" ou "~2,3 km": distância aproximada, sem falsa precisão.
+String distanceLabel(double meters) {
+  if (meters < 1000) {
+    final rounded = ((meters / 50).round() * 50).clamp(50, 950);
+    return '~$rounded m';
+  }
+  return '~${(meters / 1000).toStringAsFixed(1).replaceAll('.', ',')} km';
+}
+
+/// "~2,3 km • cerca de 31 min a pé".
+String distanceAndEta(double meters) =>
+    '${distanceLabel(meters)} • cerca de ${walkMinutes(meters)} min a pé';
+
+/// Ponto de atendimento do guia, arredondado (cerca de 100 m) para não
+/// expor onde ele está exatamente.
+LatLng roundedBase(LatLng p) => LatLng(
+  (p.latitude * 1000).roundToDouble() / 1000,
+  (p.longitude * 1000).roundToDouble() / 1000,
+);
+
+/// Um guia na lista de quem pede ajuda.
+class GuideMatch {
+  const GuideMatch(this.guide, {this.distance, this.preferred = false});
+
+  final GuideInfo guide;
+
+  /// Metros entre quem pede e o ponto de atendimento do guia.
+  final double? distance;
+
+  /// Guia de preferência (vínculo confirmado pelos dois).
+  final bool preferred;
+}
+
+/// Monta a lista de guias de quem pede ajuda: primeiro os de preferência
+/// (a qualquer distância), depois os mais próximos que atendem até onde a
+/// pessoa está (dentro de 1 km e do raio de atendimento de cada guia).
+List<GuideMatch> rankGuides({
+  required Iterable<GuideInfo> guides,
+  required Set<String> preferredIds,
+  required LatLng? me,
+  String? myUid,
+}) {
+  final preferred = <GuideMatch>[];
+  final nearby = <GuideMatch>[];
+  final seen = <String>{};
+  for (final g in guides) {
+    if (!g.active || g.id == myUid || !seen.add(g.id)) continue;
+    final d = me != null && g.base != null ? Geo.meters(me, g.base!) : null;
+    if (preferredIds.contains(g.id)) {
+      preferred.add(GuideMatch(g, distance: d, preferred: true));
+    } else if (d != null && d <= guideSearchRadius && d <= g.serviceRadius) {
+      nearby.add(GuideMatch(g, distance: d));
+    }
+  }
+  int byDistance(GuideMatch a, GuideMatch b) =>
+      (a.distance ?? double.infinity).compareTo(b.distance ?? double.infinity);
+  return [...preferred..sort(byDistance), ...nearby..sort(byDistance)];
+}
+
 /// Perfil público de um guia voluntário (`guides/{uid}`).
 class GuideInfo {
   const GuideInfo({
@@ -30,7 +106,17 @@ class GuideInfo {
     this.since,
     this.ratingSum = 0,
     this.ratingCount = 0,
+    this.base,
+    this.baseAt,
+    this.serviceRadius = 1000,
   });
+
+  /// Ponto de atendimento (arredondado) e quando foi definido.
+  final LatLng? base;
+  final DateTime? baseAt;
+
+  /// Até onde o guia aceita ir, em metros (no máximo 1 km).
+  final int serviceRadius;
 
   final String id;
   final String name;
@@ -78,6 +164,15 @@ class GuideInfo {
     since: (data['since'] as Timestamp?)?.toDate(),
     ratingSum: (data['ratingSum'] as num?)?.toInt() ?? 0,
     ratingCount: (data['ratingCount'] as num?)?.toInt() ?? 0,
+    base: switch (data['base']) {
+      GeoPoint p => LatLng(p.latitude, p.longitude),
+      _ => null,
+    },
+    baseAt: (data['baseAt'] as Timestamp?)?.toDate(),
+    serviceRadius: ((data['serviceRadius'] as num?)?.toInt() ?? 1000).clamp(
+      250,
+      1000,
+    ),
   );
 }
 
@@ -103,7 +198,12 @@ class GuideRequest {
     this.ratingComment = '',
     this.requesterLocation,
     this.locationAt,
+    this.approxDistance,
   });
+
+  /// Distância aproximada (m) entre quem pediu e o ponto do guia, calculada
+  /// no aparelho de quem pediu. O guia não recebe a posição antes de aceitar.
+  final double? approxDistance;
 
   final String id;
   final DocumentReference<Map<String, dynamic>>? reference;
@@ -165,6 +265,7 @@ class GuideRequest {
           ? LatLng(loc.latitude, loc.longitude)
           : null,
       locationAt: (data['locationAt'] as Timestamp?)?.toDate(),
+      approxDistance: (data['approxDistance'] as num?)?.toDouble(),
     );
   }
 
@@ -260,5 +361,121 @@ class GuideService {
       });
     }
     await batch.commit();
+  }
+}
+
+/// Vínculo "pessoa que acompanho" (`guideLinks/{guideId}_{personId}`).
+///
+/// O guia propõe a partir de um pedido que atendeu; a pessoa confirma.
+/// Só depois disso os pedidos dela chegam ao guia a qualquer distância.
+/// Qualquer um dos dois pode desfazer quando quiser.
+class GuideLink {
+  const GuideLink({
+    required this.guideId,
+    required this.personId,
+    this.guideName = 'Guia',
+    this.personName = 'Pessoa',
+    this.confirmed = false,
+    this.reference,
+  });
+
+  final String guideId;
+  final String personId;
+  final String guideName;
+  final String personName;
+  final bool confirmed;
+  final DocumentReference<Map<String, dynamic>>? reference;
+
+  static String idFor(String guideId, String personId) =>
+      '${guideId}_$personId';
+
+  static GuideLink fromDoc(DocumentSnapshot<Map<String, dynamic>> doc) {
+    final data = doc.data() ?? const {};
+    return GuideLink(
+      guideId: data['guideId'] as String? ?? '',
+      personId: data['personId'] as String? ?? '',
+      guideName: data['guideName'] as String? ?? 'Guia',
+      personName: data['personName'] as String? ?? 'Pessoa',
+      confirmed: data['status'] == 'aceito',
+      reference: doc.reference,
+    );
+  }
+}
+
+/// Vínculos, ponto de atendimento e cálculo de distância dos pedidos.
+class GuideLinks {
+  GuideLinks._();
+
+  static final _db = FirebaseFirestore.instance;
+  static CollectionReference<Map<String, dynamic>> get _links =>
+      _db.collection('guideLinks');
+
+  static Stream<QuerySnapshot<Map<String, dynamic>>> ofGuide(String uid) =>
+      _links.where('guideId', isEqualTo: uid).limit(100).snapshots();
+
+  static Stream<QuerySnapshot<Map<String, dynamic>>> ofPerson(String uid) =>
+      _links.where('personId', isEqualTo: uid).limit(100).snapshots();
+
+  /// O guia propõe acompanhar quem ele atendeu em [request].
+  static Future<void> propose(GuideRequest request, String guideName) =>
+      _links.doc(GuideLink.idFor(request.guideId, request.requesterId)).set({
+        'guideId': request.guideId,
+        'personId': request.requesterId,
+        'guideName': guideName,
+        'personName': request.requesterName,
+        'fromRequest': request.id,
+        'status': 'pendente',
+        'createdAt': FieldValue.serverTimestamp(),
+      });
+
+  /// A pessoa confirma o vínculo.
+  static Future<void> confirm(GuideLink link) => link.reference!.update({
+    'status': 'aceito',
+    'acceptedAt': FieldValue.serverTimestamp(),
+  });
+
+  /// Qualquer um dos dois desfaz (ou a pessoa recusa o convite).
+  static Future<void> remove(GuideLink link) => link.reference!.delete();
+
+  /// Grava o ponto de atendimento do guia (arredondado) e o índice de região.
+  static Future<void> setBase(String uid, LatLng where) {
+    final base = roundedBase(where);
+    return _db.collection('guides').doc(uid).update({
+      'base': GeoPoint(base.latitude, base.longitude),
+      'geohash': Geohash.encode(base),
+      'baseAt': FieldValue.serverTimestamp(),
+    });
+  }
+
+  /// Guias com ponto de atendimento a até 1 km de [me].
+  static Future<List<GuideInfo>> near(LatLng me) async {
+    final snaps = await Future.wait([
+      for (final (start, end) in Geohash.queryBounds(me, guideSearchRadius))
+        _db
+            .collection('guides')
+            .orderBy('geohash')
+            .startAt([start])
+            .endAt([end])
+            .limit(50)
+            .get(),
+    ]);
+    return [
+      for (final s in snaps)
+        for (final d in s.docs) GuideInfo.fromMap(d.id, d.data()),
+    ];
+  }
+
+  /// Perfis dos guias de preferência, a qualquer distância.
+  static Future<List<GuideInfo>> byIds(Iterable<String> ids) async {
+    final list = ids.toList();
+    final out = <GuideInfo>[];
+    for (var i = 0; i < list.length; i += 30) {
+      final snap = await _db
+          .collection('guides')
+          .where(FieldPath.documentId, whereIn: list.skip(i).take(30).toList())
+          .get();
+      out.addAll(snap.docs.map((d) => GuideInfo.fromMap(d.id, d.data())));
+    }
+    return out;
   }
 }

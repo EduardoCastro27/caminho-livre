@@ -1,14 +1,17 @@
+import 'dart:async';
+
 import 'package:cloud_firestore/cloud_firestore.dart';
 import 'package:flutter/material.dart';
 
 import '../data/queries.dart';
+import '../services/guide_finder.dart';
 import '../services/guide_service.dart';
 import '../services/location_share.dart';
 import '../state/app_state.dart';
 import '../widgets/common.dart';
 import '../widgets/guide_widgets.dart';
 
-/// Rede de apoio do modo guiado: guias disponíveis (os de confiança
+/// Rede de apoio do modo guiado: guias disponíveis (os de preferência
 /// primeiro), pedido de acompanhamento e histórico com avaliações.
 class GuidesScreen extends StatelessWidget {
   const GuidesScreen({super.key});
@@ -50,100 +53,233 @@ class GuidesScreen extends StatelessWidget {
   }
 }
 
-List<GuideInfo> _guidesFrom(
-  QuerySnapshot<Map<String, dynamic>>? snap,
-  String myUid,
-) {
-  final list = [
-    for (final d in snap?.docs ?? const [])
-      if (d.id != myUid) GuideInfo.fromMap(d.id, d.data()),
-  ];
-  // Verificados e mais bem avaliados primeiro.
-  list.sort((a, b) {
-    if (a.verified != b.verified) return a.verified ? -1 : 1;
-    return (b.average ?? 0).compareTo(a.average ?? 0);
-  });
-  return list;
-}
+/// Convites de guias que querem acompanhar a pessoa: ela confirma ou recusa.
+class _LinkInvites extends StatelessWidget {
+  const _LinkInvites({required this.uid});
 
-class _GuidesList extends StatelessWidget {
-  const _GuidesList();
+  final String uid;
+
+  Future<void> _answer(GuideLink link, bool accept) async {
+    final state = AppState.instance;
+    try {
+      if (accept) {
+        await GuideLinks.confirm(link);
+      } else {
+        await GuideLinks.remove(link);
+      }
+      state.announce(
+        accept
+            ? '${link.guideName} agora é seu guia de preferência.'
+            : 'Convite recusado.',
+        speakIt: false,
+      );
+      unawaited(GuideFinder.instance.refresh(uid));
+    } catch (_) {
+      state.announce('Não foi possível responder agora.');
+    }
+  }
 
   @override
   Widget build(BuildContext context) {
-    final state = AppState.instance;
-    final myUid = state.user!.uid;
+    final scheme = Theme.of(context).colorScheme;
     return StreamBuilder<QuerySnapshot<Map<String, dynamic>>>(
-      stream: AppQueries.instance.activeGuides,
-      builder: (context, snapshot) {
-        if (snapshot.hasError) {
-          return const PageBody(
-            children: [Text('Não foi possível carregar os guias agora.')],
-          );
-        }
-        if (!snapshot.hasData) {
-          return const Center(child: CircularProgressIndicator());
-        }
-        final guides = _guidesFrom(snapshot.data, myUid);
-        final trusted = guides
-            .where((g) => state.isTrustedGuide(g.id))
+      stream: GuideLinks.ofPerson(uid),
+      builder: (context, snap) {
+        final invites = (snap.data?.docs ?? const [])
+            .map(GuideLink.fromDoc)
+            .where((l) => !l.confirmed)
             .toList();
-        final others = guides
-            .where((g) => !state.isTrustedGuide(g.id))
-            .toList();
-        final away = state.profile.trustedGuides.length - trusted.length;
+        if (invites.isEmpty) return const SizedBox.shrink();
+        return Column(
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          children: [
+            for (final link in invites)
+              Semantics(
+                liveRegion: true,
+                child: Card(
+                  color: scheme.tertiaryContainer,
+                  child: Padding(
+                    padding: const EdgeInsets.all(16),
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.stretch,
+                      children: [
+                        Text(
+                          '${link.guideName} quer ser seu guia de preferência',
+                          style: TextStyle(
+                            fontWeight: FontWeight.w800,
+                            color: scheme.onTertiaryContainer,
+                          ),
+                        ),
+                        const SizedBox(height: 6),
+                        Text(
+                          'Se você confirmar, seus pedidos de ajuda podem '
+                          'chegar a ${link.guideName} mesmo de longe, e o '
+                          'guia aparece primeiro na sua lista. Cada pedido '
+                          'continua podendo ser aceito ou recusado, e você '
+                          'pode desfazer quando quiser.',
+                          style: TextStyle(color: scheme.onTertiaryContainer),
+                        ),
+                        const SizedBox(height: 10),
+                        Wrap(
+                          spacing: 8,
+                          runSpacing: 8,
+                          children: [
+                            FilledButton(
+                              onPressed: () => _answer(link, true),
+                              child: const Text('Confirmar'),
+                            ),
+                            OutlinedButton(
+                              onPressed: () => _answer(link, false),
+                              child: const Text('Recusar'),
+                            ),
+                          ],
+                        ),
+                      ],
+                    ),
+                  ),
+                ),
+              ),
+            const SizedBox(height: 12),
+          ],
+        );
+      },
+    );
+  }
+}
 
-        Widget card(GuideInfo g) => Padding(
+/// Lista de guias: os de preferência primeiro (a qualquer distância), depois
+/// os que atendem a até 1 km de onde a pessoa está, do mais perto ao mais
+/// longe. O raio do mapa não muda esta busca.
+class _GuidesList extends StatefulWidget {
+  const _GuidesList();
+
+  @override
+  State<_GuidesList> createState() => _GuidesListState();
+}
+
+class _GuidesListState extends State<_GuidesList> {
+  String get _uid => AppState.instance.user!.uid;
+
+  @override
+  void initState() {
+    super.initState();
+    GuideFinder.instance.refreshIfStale(_uid);
+  }
+
+  Future<void> _removePreferred(GuideInfo g) async {
+    final state = AppState.instance;
+    try {
+      await FirebaseFirestore.instance
+          .collection('guideLinks')
+          .doc(GuideLink.idFor(g.id, _uid))
+          .delete();
+      state.announce(
+        '${g.name} deixou de ser seu guia de preferência.',
+        speakIt: false,
+      );
+      unawaited(GuideFinder.instance.refresh(_uid));
+    } catch (_) {
+      state.announce('Não foi possível desfazer agora.');
+    }
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final finder = GuideFinder.instance;
+    return ListenableBuilder(
+      listenable: finder,
+      builder: (context, _) {
+        final preferred = finder.matches.where((m) => m.preferred).toList();
+        final nearby = finder.matches.where((m) => !m.preferred).toList();
+
+        Widget card(GuideMatch m) => Padding(
           padding: const EdgeInsets.only(bottom: 10),
           child: GuideProfileCard(
-            guide: g,
-            trusted: state.isTrustedGuide(g.id),
-            onToggleTrusted: () => state.toggleTrustedGuide(g.id, g.name),
+            guide: m.guide,
+            preferred: m.preferred,
+            distance: m.distance,
+            onRemovePreferred: m.preferred
+                ? () => _removePreferred(m.guide)
+                : null,
             onRequest: () {
-              GuidesScreen.preselected.value = g.id;
+              GuidesScreen.preselected.value = m.guide.id;
               DefaultTabController.of(context).animateTo(1);
             },
           ),
         );
 
-        return PageBody(
-          children: [
-            if (trusted.isNotEmpty || away > 0) ...[
-              const SectionTitle(
-                'Seus guias de confiança',
-                subtitle: 'Toque no coração de um guia para guardá-lo aqui.',
+        return RefreshIndicator(
+          onRefresh: () => finder.refresh(_uid),
+          child: PageBody(
+            children: [
+              _LinkInvites(uid: _uid),
+              Row(
+                children: [
+                  Expanded(
+                    child: Text(
+                      finder.loading
+                          ? 'Buscando guias perto de você...'
+                          : 'Guias a até 1 km de você',
+                      style: const TextStyle(fontWeight: FontWeight.w700),
+                    ),
+                  ),
+                  TextButton.icon(
+                    onPressed: finder.loading
+                        ? null
+                        : () => finder.refresh(_uid),
+                    icon: const Icon(Icons.refresh_rounded),
+                    label: const Text('Atualizar'),
+                  ),
+                ],
               ),
-              for (final g in trusted) card(g),
-              if (away > 0)
-                Padding(
-                  padding: const EdgeInsets.only(bottom: 16),
-                  child: Text(
-                    away == 1
-                        ? '1 guia de confiança está indisponível agora.'
-                        : '$away guias de confiança estão indisponíveis agora.',
+              if (finder.loading) const LinearProgressIndicator(),
+              if (finder.error != null)
+                Card(
+                  child: Padding(
+                    padding: const EdgeInsets.all(16),
+                    child: Text(finder.error!),
                   ),
                 ),
+              if (finder.me == null && !finder.loading)
+                Card(
+                  child: Padding(
+                    padding: const EdgeInsets.all(16),
+                    child: Text(
+                      '${finder.locationNote ?? 'Sem localização.'} Para ver '
+                      'guias por perto, o app precisa saber onde você está. '
+                      'Seus guias de preferência aparecem mesmo assim.',
+                    ),
+                  ),
+                ),
+              const SizedBox(height: 8),
+              if (preferred.isNotEmpty) ...[
+                const SectionTitle(
+                  'Seus guias de preferência',
+                  subtitle: 'Recebem seus pedidos mesmo de longe.',
+                ),
+                for (final m in preferred) card(m),
+                const SizedBox(height: 8),
+              ],
+              SectionTitle(
+                'Guias por perto',
+                subtitle:
+                    'Disponíveis agora e que atendem até onde você está, do '
+                    'mais perto ao mais longe.',
+              ),
+              if (nearby.isEmpty && !finder.loading)
+                const Card(
+                  child: Padding(
+                    padding: EdgeInsets.all(20),
+                    child: Text(
+                      'Nenhum guia disponível a até 1 km agora. Tente '
+                      'atualizar em alguns minutos ou peça a um guia de '
+                      'preferência.',
+                    ),
+                  ),
+                ),
+              for (final m in nearby) card(m),
             ],
-            SectionTitle(
-              trusted.isEmpty
-                  ? 'Guias disponíveis'
-                  : 'Outros guias disponíveis',
-              subtitle:
-                  'Moradores, acompanhantes e voluntários que se ofereceram '
-                  'para ajudar em trajetos e travessias.',
-            ),
-            if (others.isEmpty)
-              const Card(
-                child: Padding(
-                  padding: EdgeInsets.all(20),
-                  child: Text(
-                    'Nenhum outro guia disponível agora. Convide alguém de '
-                    'confiança a criar uma conta e escolher "Ser guia".',
-                  ),
-                ),
-              ),
-            for (final g in others) card(g),
-          ],
+          ),
         );
       },
     );
@@ -175,6 +311,7 @@ class _RequestTabState extends State<_RequestTab> {
     }
     _guideId = GuidesScreen.preselected.value;
     GuidesScreen.preselected.addListener(_onPreselect);
+    GuideFinder.instance.refreshIfStale(AppState.instance.user!.uid);
   }
 
   void _onPreselect() =>
@@ -189,27 +326,30 @@ class _RequestTabState extends State<_RequestTab> {
     super.dispose();
   }
 
-  Future<void> _send(Map<String, String> guideNames) async {
+  Future<void> _send(GuideMatch match) async {
     if (!_formKey.currentState!.validate()) return;
     final state = AppState.instance;
     setState(() => _sending = true);
     try {
+      final d = match.distance;
       await FirebaseFirestore.instance.collection('guideRequests').add({
         'requesterId': state.user!.uid,
         'requesterName': state.displayName,
         'requesterPhone': state.profile.phone,
         'requesterProfile': state.profile.summary,
-        'guideId': _guideId,
-        'guideName': guideNames[_guideId] ?? 'Guia',
+        'guideId': match.guide.id,
+        'guideName': match.guide.name,
         'origin': _origin.text.trim(),
         'destination': _destination.text.trim(),
         'schedule': _schedule.text.trim(),
         'notes': _notes.text.trim(),
+        // Só a distância aproximada: a posição vai depois do aceite.
+        if (d != null) 'approxDistance': (d / 50).round() * 50,
         'status': 'pendente',
         'createdAt': FieldValue.serverTimestamp(),
       });
       state.announce(
-        'Pedido enviado para ${guideNames[_guideId]}. Você será avisado aqui '
+        'Pedido enviado para ${match.guide.name}. Você será avisado aqui '
         'quando houver resposta.',
       );
       _notes.clear();
@@ -222,19 +362,13 @@ class _RequestTabState extends State<_RequestTab> {
 
   @override
   Widget build(BuildContext context) {
-    final state = AppState.instance;
-    final uid = state.user!.uid;
-    return StreamBuilder<QuerySnapshot<Map<String, dynamic>>>(
-      stream: AppQueries.instance.activeGuides,
-      builder: (context, guidesSnap) {
-        final list = _guidesFrom(guidesSnap.data, uid)
-          ..sort(
-            (a, b) =>
-                (state.isTrustedGuide(a.id) ? 0 : 1) -
-                (state.isTrustedGuide(b.id) ? 0 : 1),
-          );
-        final guides = {for (final g in list) g.id: g.name};
-        if (_guideId != null && !guides.containsKey(_guideId)) _guideId = null;
+    final uid = AppState.instance.user!.uid;
+    final finder = GuideFinder.instance;
+    return ListenableBuilder(
+      listenable: finder,
+      builder: (context, _) {
+        final list = finder.matches;
+        final chosen = _guideId == null ? null : finder.byId(_guideId!);
         return Form(
           key: _formKey,
           child: PageBody(
@@ -243,24 +377,27 @@ class _RequestTabState extends State<_RequestTab> {
               const SectionTitle(
                 'Novo pedido de acompanhamento',
                 subtitle:
-                    'Informe de onde para onde e quando precisa de apoio.',
+                    'Informe de onde para onde e quando precisa de apoio. Sua '
+                    'localização exata só vai para o guia depois que ele '
+                    'aceitar.',
               ),
               DropdownButtonFormField<String>(
-                initialValue: _guideId,
+                initialValue: chosen?.guide.id,
                 isExpanded: true,
                 decoration: const InputDecoration(
                   labelText: 'Guia',
                   prefixIcon: Icon(Icons.person_search_rounded),
                 ),
                 items: [
-                  for (final g in list)
+                  for (final m in list)
                     DropdownMenuItem(
-                      value: g.id,
+                      value: m.guide.id,
                       child: Text(
                         [
-                          g.name,
-                          if (state.isTrustedGuide(g.id)) '(de confiança)',
-                          if (g.verified) '• verificado',
+                          m.guide.name,
+                          if (m.preferred) '(preferência)',
+                          if (m.distance != null)
+                            '• ${distanceLabel(m.distance!)}',
                         ].join(' '),
                         overflow: TextOverflow.ellipsis,
                       ),
@@ -310,18 +447,23 @@ class _RequestTabState extends State<_RequestTab> {
                 ),
               ),
               FilledButton.icon(
-                onPressed: _sending || guides.isEmpty
+                onPressed: _sending || list.isEmpty
                     ? null
-                    : () => _send(guides),
+                    : () => chosen == null
+                          ? _formKey.currentState!.validate()
+                          : _send(chosen),
                 icon: const Icon(Icons.send_rounded),
                 label: Text(
                   _sending ? 'Enviando...' : 'Enviar pedido de ajuda',
                 ),
               ),
-              if (guides.isEmpty)
+              if (list.isEmpty && !finder.loading)
                 const Padding(
                   padding: EdgeInsets.only(top: 8),
-                  child: Text('Nenhum guia disponível no momento.'),
+                  child: Text(
+                    'Nenhum guia disponível a até 1 km agora, nem guias de '
+                    'preferência.',
+                  ),
                 ),
             ],
           ),
@@ -531,8 +673,7 @@ class _HistoryTab extends StatelessWidget {
           children: [
             const SectionTitle(
               'Seus pedidos de ajuda',
-              subtitle:
-                  'Avalie quem acompanhou você e guarde quem é de confiança.',
+              subtitle: 'Avalie quem acompanhou você.',
             ),
             if (past.isEmpty)
               const Card(
@@ -565,36 +706,14 @@ class _HistoryTab extends StatelessWidget {
                         if (r.ratingComment.isNotEmpty)
                           Text('"${r.ratingComment}"'),
                       ],
-                      const SizedBox(height: 10),
-                      Wrap(
-                        spacing: 8,
-                        runSpacing: 8,
-                        children: [
-                          if (r.canRate)
-                            FilledButton.icon(
-                              onPressed: () => _rate(context, r),
-                              icon: const Icon(Icons.star_rounded),
-                              label: const Text('Avaliar guia'),
-                            ),
-                          if (r.done && r.guideId.isNotEmpty)
-                            OutlinedButton.icon(
-                              onPressed: () => state.toggleTrustedGuide(
-                                r.guideId,
-                                r.guideName,
-                              ),
-                              icon: Icon(
-                                state.isTrustedGuide(r.guideId)
-                                    ? Icons.favorite_rounded
-                                    : Icons.favorite_border_rounded,
-                              ),
-                              label: Text(
-                                state.isTrustedGuide(r.guideId)
-                                    ? 'Guia de confiança'
-                                    : 'Guardar como de confiança',
-                              ),
-                            ),
-                        ],
-                      ),
+                      if (r.canRate) ...[
+                        const SizedBox(height: 10),
+                        FilledButton.icon(
+                          onPressed: () => _rate(context, r),
+                          icon: const Icon(Icons.star_rounded),
+                          label: const Text('Avaliar guia'),
+                        ),
+                      ],
                     ],
                   ),
                 ),

@@ -61,6 +61,13 @@ class PrivacyPolicyScreen extends StatelessWidget {
                 'um acompanhamento, você pode avaliar o guia: a média aparece no '
                 'perfil dele, e o guia vê a nota e o comentário daquele '
                 'atendimento.\n'
+                '• Busca de guias: o guia guarda um ponto de atendimento '
+                'arredondado (cerca de 100 m). Ao pedir ajuda, sua posição é '
+                'usada no aparelho para achar guias a até 1 km; o guia recebe '
+                'só a distância aproximada, e a posição exata só depois de '
+                'aceitar, se você compartilhar.\n'
+                '• Pessoas que o guia acompanha: o vínculo só vale depois que '
+                'você confirma, e qualquer um dos dois pode desfazer.\n'
                 '• Contatos de emergência e destinos recentes ficam só no '
                 'aparelho.',
           ),

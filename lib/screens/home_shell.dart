@@ -2,6 +2,7 @@ import 'package:cloud_firestore/cloud_firestore.dart';
 import 'package:flutter/material.dart';
 
 import '../data/queries.dart';
+import '../services/guide_service.dart';
 import '../state/app_state.dart';
 import '../widgets/common.dart';
 import '../widgets/sos.dart';
@@ -68,8 +69,14 @@ class HomeShell extends StatelessWidget {
                     )
                   else
                     const NavigationDestination(
-                      icon: Icon(Icons.diversity_3_outlined),
-                      selectedIcon: Icon(Icons.diversity_3_rounded),
+                      icon: _PendingBadge(
+                        invites: true,
+                        child: Icon(Icons.diversity_3_outlined),
+                      ),
+                      selectedIcon: _PendingBadge(
+                        invites: true,
+                        child: Icon(Icons.diversity_3_rounded),
+                      ),
                       label: 'Guias',
                     ),
                   const NavigationDestination(
@@ -92,11 +99,13 @@ class HomeShell extends StatelessWidget {
   }
 }
 
-/// Número de pedidos aguardando resposta, sobre o ícone de Atendimentos.
+/// Contagem sobre o ícone do menu: pedidos novos (guia) ou convites de guias
+/// de preferência (quem é guiado).
 class _PendingBadge extends StatefulWidget {
-  const _PendingBadge({required this.child});
+  const _PendingBadge({required this.child, this.invites = false});
 
   final Widget child;
+  final bool invites;
 
   @override
   State<_PendingBadge> createState() => _PendingBadgeState();
@@ -110,7 +119,10 @@ class _PendingBadgeState extends State<_PendingBadge> {
     super.initState();
     final state = AppState.instance;
     if (state.firebaseReady && state.isRegistered) {
-      _stream = AppQueries.instance.requestsForMe(state.user!.uid);
+      final uid = state.user!.uid;
+      _stream = widget.invites
+          ? GuideLinks.ofPerson(uid)
+          : AppQueries.instance.requestsForMe(uid);
     }
   }
 
@@ -121,14 +133,17 @@ class _PendingBadgeState extends State<_PendingBadge> {
     return StreamBuilder<QuerySnapshot<Map<String, dynamic>>>(
       stream: stream,
       builder: (context, snap) {
-        final n = pendingForGuide(snap.data);
+        final n = (snap.data?.docs ?? const [])
+            .where((d) => d.data()['status'] == 'pendente')
+            .length;
+        final what = widget.invites
+            ? (n == 1 ? 'convite de guia' : 'convites de guia')
+            : (n == 1 ? 'pedido novo' : 'pedidos novos');
         return Badge.count(
           count: n,
           isLabelVisible: n > 0,
           child: Semantics(
-            label: n > 0
-                ? '$n ${n == 1 ? 'pedido novo' : 'pedidos novos'}'
-                : null,
+            label: n > 0 ? '$n $what' : null,
             child: widget.child,
           ),
         );

@@ -93,9 +93,10 @@ class AppState extends ChangeNotifier {
             ? AppRole.guide
             : AppRole.assisted;
         recordingPrivacySeen = json['recordingPrivacySeen'] as bool? ?? false;
-        alertRadius =
-            (json['alertRadius'] as num?)?.toDouble() ??
-            NearbyService.defaultRadius;
+        alertRadius = NearbyService.snapRadius(
+          (json['alertRadius'] as num?)?.toDouble() ??
+              NearbyService.defaultRadius,
+        );
         answeredValidations = {
           ...(json['answeredValidations'] as List<dynamic>? ?? [])
               .whereType<String>(),
@@ -381,24 +382,6 @@ class AppState extends ChangeNotifier {
     profile = profile.copyWith(usageMode: mode);
     if (open != null) preferredRole = open;
     _changed();
-  }
-
-  bool isTrustedGuide(String uid) => profile.trustedGuides.contains(uid);
-
-  void toggleTrustedGuide(String uid, String name) {
-    final trusted = isTrustedGuide(uid);
-    profile = profile.copyWith(
-      trustedGuides: trusted
-          ? profile.trustedGuides.where((id) => id != uid).toList()
-          : [...profile.trustedGuides, uid],
-    );
-    _changed();
-    announce(
-      trusted
-          ? '$name saiu dos seus guias de confiança.'
-          : '$name agora é um guia de confiança.',
-      speakIt: false,
-    );
   }
 
   // -------------------------------------------------- contatos de emergência

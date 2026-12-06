@@ -35,18 +35,11 @@ void main() {
       expect(r(UsageMode.volunteer, reg: false), AppRole.assisted);
     });
 
-    test('forma de uso e guias de confiança vão para a conta e voltam', () {
-      const profile = UserProfile(
-        usageMode: UsageMode.both,
-        trustedGuides: ['g1', 'g2'],
-      );
-      final remote = profile.toFirestore();
-      expect(remote['usageMode'], 'both');
-      expect(remote['trustedGuides'], ['g1', 'g2']);
-
+    test('forma de uso vai para a conta e volta', () {
+      const profile = UserProfile(usageMode: UsageMode.both);
+      expect(profile.toFirestore()['usageMode'], 'both');
       final back = UserProfile.fromJson(profile.toJson());
       expect(back.usageMode, UsageMode.both);
-      expect(back.trustedGuides, ['g1', 'g2']);
     });
   });
 
@@ -131,7 +124,9 @@ void main() {
                 'ratingSum': 9,
                 'ratingCount': 2,
               }),
-              onToggleTrusted: () {},
+              preferred: true,
+              distance: 420,
+              onRemovePreferred: () {},
               onRequest: () => requested = true,
             ),
           ),
@@ -139,8 +134,13 @@ void main() {
       ),
     );
     expect(find.text('Verificado pela equipe'), findsOneWidget);
+    expect(find.text('Guia de preferência'), findsOneWidget);
     expect(find.text('4,5 de 5 • 2 avaliações'), findsOneWidget);
-    expect(find.byTooltip('Marcar como guia de confiança'), findsOneWidget);
+    expect(
+      find.text('Distância: ~400 m • cerca de 6 min a pé'),
+      findsOneWidget,
+    );
+    expect(find.text('Deixar de ser guia de preferência'), findsOneWidget);
     await tester.tap(find.text('Pedir acompanhamento'));
     expect(requested, isTrue);
   });

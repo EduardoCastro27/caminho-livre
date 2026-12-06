@@ -1,8 +1,12 @@
+import 'dart:math' as math;
+
 import 'package:cloud_firestore/cloud_firestore.dart';
 import 'package:flutter/material.dart';
 
 import '../data/queries.dart';
 import '../services/guide_service.dart';
+import '../services/location_service.dart';
+import '../services/nearby_service.dart';
 import '../state/app_state.dart';
 import '../widgets/common.dart';
 import '../widgets/guide_widgets.dart';
@@ -79,12 +83,6 @@ class _GuideDoc extends StatelessWidget {
   }
 }
 
-/// Pedidos recebidos que ainda pedem ação do guia.
-int pendingForGuide(QuerySnapshot<Map<String, dynamic>>? snap) =>
-    (snap?.docs ?? const [])
-        .where((d) => d.data()['status'] == 'pendente')
-        .length;
-
 class _RequestsTab extends StatelessWidget {
   const _RequestsTab({required this.guide});
 
@@ -110,75 +108,155 @@ class _RequestsTab extends StatelessWidget {
   Widget build(BuildContext context) {
     final uid = AppState.instance.user!.uid;
     final available = guide?.active ?? false;
-    return StreamBuilder<QuerySnapshot<Map<String, dynamic>>>(
-      stream: AppQueries.instance.requestsForMe(uid),
-      builder: (context, snapshot) {
-        if (!snapshot.hasData && !snapshot.hasError) {
-          return const Center(child: CircularProgressIndicator());
-        }
-        final all = GuideRequest.sorted(
-          (snapshot.data?.docs ?? const []).map(GuideRequest.fromDoc),
-        );
-        final active = all.where((r) => r.accepted).toList();
-        final pending = all.where((r) => r.status == 'pendente').toList();
-        return PageBody(
-          children: [
-            _AvailabilityBanner(guide: guide),
-            if (active.isNotEmpty) ...[
-              const SectionTitle('Acompanhando agora'),
-              for (final r in active)
+    return _LinksOf(
+      uid: uid,
+      builder: (links) => StreamBuilder<QuerySnapshot<Map<String, dynamic>>>(
+        stream: AppQueries.instance.requestsForMe(uid),
+        builder: (context, snapshot) {
+          if (!snapshot.hasData && !snapshot.hasError) {
+            return const Center(child: CircularProgressIndicator());
+          }
+          final all = GuideRequest.sorted(
+            (snapshot.data?.docs ?? const []).map(GuideRequest.fromDoc),
+          );
+          final active = all.where((r) => r.accepted).toList();
+          final pending = all.where((r) => r.status == 'pendente').toList();
+          return PageBody(
+            children: [
+              _AvailabilityBanner(guide: guide),
+              if (active.isNotEmpty) ...[
+                const SectionTitle('Acompanhando agora'),
+                for (final r in active)
+                  _RequestCard(
+                    request: r,
+                    link: links[r.requesterId],
+                    serviceRadius: guide?.serviceRadius,
+                    actions: [
+                      FilledButton.icon(
+                        onPressed: () => FollowPersonScreen.open(context, r),
+                        icon: const Icon(Icons.share_location_rounded),
+                        label: const Text('Acompanhar trajeto'),
+                      ),
+                      if (r.requesterPhone.isNotEmpty)
+                        OutlinedButton.icon(
+                          onPressed: () => callPhone(r.requesterPhone),
+                          icon: const Icon(Icons.call_rounded),
+                          label: const Text('Ligar'),
+                        ),
+                      OutlinedButton(
+                        onPressed: () => _respond(r, 'concluido'),
+                        child: const Text('Concluir'),
+                      ),
+                      if (links[r.requesterId] == null)
+                        ProposeLinkButton(request: r),
+                    ],
+                  ),
+                const SizedBox(height: 12),
+              ],
+              SectionTitle(
+                'Novos pedidos',
+                subtitle: available
+                    ? 'Aceite ou recuse. Quem pediu é avisado na hora.'
+                    : 'Você está indisponível, mas ainda pode responder.',
+              ),
+              if (pending.isEmpty)
+                const Card(
+                  child: Padding(
+                    padding: EdgeInsets.all(20),
+                    child: Text('Nenhum pedido aguardando resposta.'),
+                  ),
+                ),
+              for (final r in pending)
                 _RequestCard(
                   request: r,
+                  link: links[r.requesterId],
+                  serviceRadius: guide?.serviceRadius,
                   actions: [
-                    FilledButton.icon(
-                      onPressed: () => FollowPersonScreen.open(context, r),
-                      icon: const Icon(Icons.share_location_rounded),
-                      label: const Text('Acompanhar trajeto'),
+                    FilledButton(
+                      onPressed: () => _respond(r, 'aceito'),
+                      child: const Text('Aceitar'),
                     ),
-                    if (r.requesterPhone.isNotEmpty)
-                      OutlinedButton.icon(
-                        onPressed: () => callPhone(r.requesterPhone),
-                        icon: const Icon(Icons.call_rounded),
-                        label: const Text('Ligar'),
-                      ),
                     OutlinedButton(
-                      onPressed: () => _respond(r, 'concluido'),
-                      child: const Text('Concluir'),
+                      onPressed: () => _respond(r, 'recusado'),
+                      child: const Text('Recusar'),
                     ),
                   ],
                 ),
-              const SizedBox(height: 12),
             ],
-            SectionTitle(
-              'Novos pedidos',
-              subtitle: available
-                  ? 'Aceite ou recuse. Quem pediu é avisado na hora.'
-                  : 'Você está indisponível, mas ainda pode responder.',
-            ),
-            if (pending.isEmpty)
-              const Card(
-                child: Padding(
-                  padding: EdgeInsets.all(20),
-                  child: Text('Nenhum pedido aguardando resposta.'),
-                ),
-              ),
-            for (final r in pending)
-              _RequestCard(
-                request: r,
-                actions: [
-                  FilledButton(
-                    onPressed: () => _respond(r, 'aceito'),
-                    child: const Text('Aceitar'),
-                  ),
-                  OutlinedButton(
-                    onPressed: () => _respond(r, 'recusado'),
-                    child: const Text('Recusar'),
-                  ),
-                ],
-              ),
-          ],
-        );
-      },
+          );
+        },
+      ),
+    );
+  }
+}
+
+/// Vínculos do guia por pessoa (confirmados ou aguardando a pessoa).
+class _LinksOf extends StatelessWidget {
+  const _LinksOf({required this.uid, required this.builder});
+
+  final String uid;
+  final Widget Function(Map<String, GuideLink> byPerson) builder;
+
+  @override
+  Widget build(BuildContext context) {
+    return StreamBuilder<QuerySnapshot<Map<String, dynamic>>>(
+      stream: GuideLinks.ofGuide(uid),
+      builder: (context, snap) => builder({
+        for (final d in snap.data?.docs ?? const [])
+          (d.data()['personId'] as String? ?? ''): GuideLink.fromDoc(d),
+      }),
+    );
+  }
+}
+
+/// O guia propõe salvar quem atendeu como "pessoa que acompanho".
+class ProposeLinkButton extends StatelessWidget {
+  const ProposeLinkButton({super.key, required this.request});
+
+  final GuideRequest request;
+
+  Future<void> _propose(BuildContext context) async {
+    final ok = await showDialog<bool>(
+      context: context,
+      builder: (context) => AlertDialog(
+        title: Text('Acompanhar ${request.requesterName}?'),
+        content: Text(
+          '${request.requesterName} recebe um convite e precisa confirmar. '
+          'Depois disso, os pedidos de ajuda dessa pessoa chegam a você mesmo '
+          'de longe. Você continua podendo aceitar ou recusar cada pedido e '
+          'pode desfazer quando quiser.',
+        ),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.pop(context, false),
+            child: const Text('Cancelar'),
+          ),
+          FilledButton(
+            onPressed: () => Navigator.pop(context, true),
+            child: const Text('Enviar convite'),
+          ),
+        ],
+      ),
+    );
+    if (ok != true) return;
+    final state = AppState.instance;
+    try {
+      await GuideLinks.propose(request, state.displayName);
+      state.announce(
+        'Convite enviado. ${request.requesterName} precisa confirmar.',
+        assistive: false,
+      );
+    } catch (_) {
+      state.announce('Não foi possível enviar o convite.', assistive: false);
+    }
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    return OutlinedButton.icon(
+      onPressed: () => _propose(context),
+      icon: const Icon(Icons.favorite_border_rounded),
+      label: const Text('Salvar como pessoa que acompanho'),
     );
   }
 }
@@ -211,9 +289,14 @@ class _AvailabilityBanner extends StatelessWidget {
           subtitle: Text(
             guide == null
                 ? 'Preencha sua região e horários para receber pedidos.'
-                : on
-                ? 'Região: ${guide!.region}'
-                : 'Seu perfil não aparece para quem pede ajuda.',
+                : !on
+                ? 'Seu perfil não aparece para quem pede ajuda.'
+                : guide!.base == null
+                ? 'Defina seu ponto de atendimento para aparecer para quem '
+                      'está perto.'
+                : 'Atende até ${NearbyService.radiusLabel(guide!.serviceRadius.toDouble())} '
+                      'do seu ponto. Pessoas que você acompanha chegam de '
+                      'qualquer distância.',
           ),
           trailing: TextButton(
             onPressed: () => DefaultTabController.of(context).animateTo(1),
@@ -226,14 +309,27 @@ class _AvailabilityBanner extends StatelessWidget {
 }
 
 class _RequestCard extends StatelessWidget {
-  const _RequestCard({required this.request, required this.actions});
+  const _RequestCard({
+    required this.request,
+    required this.actions,
+    this.link,
+    this.serviceRadius,
+  });
 
   final GuideRequest request;
   final List<Widget> actions;
+  final GuideLink? link;
+  final int? serviceRadius;
 
   @override
   Widget build(BuildContext context) {
     final r = request;
+    final scheme = Theme.of(context).colorScheme;
+    final d = r.approxDistance;
+    // Fora de 1 km (ou do raio do guia): avisar distância e tempo a pé.
+    final far =
+        d != null &&
+        d > math.min(guideSearchRadius, (serviceRadius ?? 1000).toDouble());
     return Padding(
       padding: const EdgeInsets.only(bottom: 10),
       child: Semantics(
@@ -248,8 +344,41 @@ class _RequestCard extends StatelessWidget {
                   '${r.requesterName} • ${r.statusLabel}',
                   style: const TextStyle(fontWeight: FontWeight.w800),
                 ),
+                if (link != null) ...[
+                  const SizedBox(height: 4),
+                  Text(
+                    link!.confirmed
+                        ? 'Pessoa que você acompanha'
+                        : 'Convite para acompanhar enviado',
+                    style: TextStyle(
+                      color: scheme.tertiary,
+                      fontWeight: FontWeight.w700,
+                    ),
+                  ),
+                ],
                 const SizedBox(height: 4),
                 RequestRoute(r),
+                if (d != null)
+                  Container(
+                    margin: const EdgeInsets.only(top: 8),
+                    padding: far ? const EdgeInsets.all(10) : EdgeInsets.zero,
+                    decoration: far
+                        ? BoxDecoration(
+                            color: scheme.errorContainer,
+                            borderRadius: BorderRadius.circular(10),
+                          )
+                        : null,
+                    child: Text(
+                      far
+                          ? 'Longe do seu raio: ${distanceAndEta(d)}. Veja se '
+                                'consegue chegar antes de aceitar.'
+                          : 'Distância: ${distanceAndEta(d)}',
+                      style: TextStyle(
+                        fontWeight: FontWeight.w700,
+                        color: far ? scheme.onErrorContainer : null,
+                      ),
+                    ),
+                  ),
                 if (r.requesterProfile.isNotEmpty)
                   Text('Perfil: ${r.requesterProfile}'),
                 if (r.notes.isNotEmpty) Text('Obs.: ${r.notes}'),
@@ -300,7 +429,32 @@ class _AvailabilityTabState extends State<_AvailabilityTab> {
   );
   late final _notes = TextEditingController(text: widget.guide?.notes);
   late List<String> _skills = [...?widget.guide?.skills];
+  late int _serviceRadius = widget.guide?.serviceRadius ?? 1000;
   var _saving = false;
+  var _locating = false;
+  String? _locationNote;
+
+  /// Usa a posição atual como ponto de atendimento (arredondado).
+  Future<bool> _updateBase() async {
+    setState(() {
+      _locating = true;
+      _locationNote = null;
+    });
+    final result = await LocationService.current();
+    var ok = false;
+    if (result.latLng != null) {
+      try {
+        await GuideLinks.setBase(AppState.instance.user!.uid, result.latLng!);
+        ok = true;
+      } catch (_) {
+        _locationNote = 'Não foi possível salvar o ponto agora.';
+      }
+    } else {
+      _locationNote = result.error;
+    }
+    if (mounted) setState(() => _locating = false);
+    return ok;
+  }
 
   @override
   void dispose() {
@@ -328,9 +482,12 @@ class _AvailabilityTabState extends State<_AvailabilityTab> {
             'notes': _notes.text.trim(),
             'skills': _skills,
             'active': active,
+            'serviceRadius': _serviceRadius,
             if (widget.guide == null) 'since': FieldValue.serverTimestamp(),
             'updatedAt': FieldValue.serverTimestamp(),
           }, SetOptions(merge: true));
+      // Sem ponto de atendimento o guia não aparece na busca por perto.
+      if (active && widget.guide?.base == null) await _updateBase();
       state.announce(
         active
             ? 'Você está disponível. Seu perfil aparece para quem precisa de '
@@ -367,6 +524,87 @@ class _AvailabilityTabState extends State<_AvailabilityTab> {
             ),
             value: active,
             onChanged: _saving ? null : (v) => _save(active: v),
+          ),
+        ),
+        const SizedBox(height: 16),
+        SectionTitle(
+          'Onde você atende',
+          subtitle:
+              'Quem pede ajuda encontra guias a até 1 km. Você aparece para '
+              'quem estiver dentro do seu raio a partir deste ponto. Pessoas '
+              'que você acompanha chegam de qualquer distância.',
+        ),
+        Card(
+          child: Padding(
+            padding: const EdgeInsets.all(16),
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.stretch,
+              children: [
+                Text(
+                  widget.guide?.base == null
+                      ? 'Ponto de atendimento ainda não definido.'
+                      : 'Ponto de atendimento definido '
+                            '${_ago(widget.guide!.baseAt)}.',
+                  style: const TextStyle(fontWeight: FontWeight.w700),
+                ),
+                const SizedBox(height: 4),
+                const Text(
+                  'Guardamos o ponto arredondado (cerca de 100 m). Quem pede '
+                  'ajuda vê só a distância aproximada.',
+                ),
+                if (_locationNote != null) ...[
+                  const SizedBox(height: 6),
+                  Text(_locationNote!),
+                ],
+                const SizedBox(height: 10),
+                OutlinedButton.icon(
+                  onPressed: _locating || widget.guide == null
+                      ? null
+                      : () async {
+                          if (await _updateBase()) {
+                            AppState.instance.announce(
+                              'Ponto de atendimento atualizado.',
+                              assistive: false,
+                            );
+                          }
+                        },
+                  icon: const Icon(Icons.my_location_rounded),
+                  label: Text(
+                    _locating
+                        ? 'Buscando sua posição...'
+                        : 'Usar minha localização atual',
+                  ),
+                ),
+                const SizedBox(height: 16),
+                const Text(
+                  'Até onde você consegue ir',
+                  style: TextStyle(fontWeight: FontWeight.w800),
+                ),
+                const SizedBox(height: 8),
+                SegmentedButton<int>(
+                  segments: [
+                    for (final r in serviceRadiusOptions)
+                      ButtonSegment(
+                        value: r,
+                        label: Text(NearbyService.radiusLabel(r.toDouble())),
+                      ),
+                  ],
+                  selected: {_serviceRadius},
+                  showSelectedIcon: false,
+                  onSelectionChanged: (s) =>
+                      setState(() => _serviceRadius = s.first),
+                  style: SegmentedButton.styleFrom(
+                    minimumSize: const Size(0, kTouchTarget),
+                  ),
+                ),
+                if (widget.guide != null &&
+                    _serviceRadius != widget.guide!.serviceRadius)
+                  const Padding(
+                    padding: EdgeInsets.only(top: 6),
+                    child: Text('Toque em Salvar, abaixo, para aplicar.'),
+                  ),
+              ],
+            ),
           ),
         ),
         const SizedBox(height: 16),
@@ -424,9 +662,7 @@ class _AvailabilityTabState extends State<_AvailabilityTab> {
               : () => _save(active: active || widget.guide == null),
           icon: const Icon(Icons.save_rounded),
           label: Text(
-            widget.guide == null
-                ? 'Salvar e ficar disponível'
-                : 'Salvar região e horários',
+            widget.guide == null ? 'Salvar e ficar disponível' : 'Salvar',
           ),
         ),
       ],
@@ -443,112 +679,193 @@ class _HistoryTab extends StatelessWidget {
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
     final uid = AppState.instance.user!.uid;
-    return StreamBuilder<QuerySnapshot<Map<String, dynamic>>>(
-      stream: AppQueries.instance.requestsForMe(uid),
-      builder: (context, snapshot) {
-        if (!snapshot.hasData && !snapshot.hasError) {
-          return const Center(child: CircularProgressIndicator());
-        }
-        final all = GuideRequest.sorted(
-          (snapshot.data?.docs ?? const []).map(GuideRequest.fromDoc),
-        );
-        final past = all.where((r) => !r.open).toList();
-        final stats = GuideStats.of(all);
-        final avg = stats.average;
-        return PageBody(
-          children: [
-            Card(
-              child: Padding(
-                padding: const EdgeInsets.all(16),
-                child: Column(
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  children: [
-                    Row(
-                      children: [
-                        Expanded(
-                          child: Text(
-                            'Seu perfil de guia',
-                            style: theme.textTheme.titleMedium?.copyWith(
-                              fontWeight: FontWeight.w800,
-                            ),
-                          ),
-                        ),
-                        if (guide?.verified ?? false) const VerifiedBadge(),
-                      ],
-                    ),
-                    const SizedBox(height: 10),
-                    Text(
-                      '${stats.done} '
-                      '${stats.done == 1 ? 'acompanhamento concluído' : 'acompanhamentos concluídos'}',
-                    ),
-                    const SizedBox(height: 4),
-                    if (avg == null)
-                      const Text('Ainda sem avaliações.')
-                    else
-                      Wrap(
-                        spacing: 8,
-                        crossAxisAlignment: WrapCrossAlignment.center,
-                        children: [
-                          RatingStars(avg),
-                          Text(
-                            '${formatRating(avg)} de 5 • ${stats.ratingCount} '
-                            '${stats.ratingCount == 1 ? 'avaliação' : 'avaliações'}',
-                          ),
-                        ],
-                      ),
-                    if (!(guide?.verified ?? false)) ...[
-                      const SizedBox(height: 10),
-                      Text(
-                        'A equipe do Caminho Livre confere os perfis de guia. '
-                        'Depois disso, aparece o selo "Verificado pela equipe".',
-                        style: TextStyle(
-                          color: theme.colorScheme.onSurfaceVariant,
-                        ),
-                      ),
-                    ],
-                  ],
-                ),
-              ),
-            ),
-            const SizedBox(height: 16),
-            const SectionTitle('Atendimentos anteriores'),
-            if (past.isEmpty)
-              const Card(
-                child: Padding(
-                  padding: EdgeInsets.all(20),
-                  child: Text('Nenhum atendimento encerrado ainda.'),
-                ),
-              ),
-            for (final r in past)
+    return _LinksOf(
+      uid: uid,
+      builder: (links) => StreamBuilder<QuerySnapshot<Map<String, dynamic>>>(
+        stream: AppQueries.instance.requestsForMe(uid),
+        builder: (context, snapshot) {
+          if (!snapshot.hasData && !snapshot.hasError) {
+            return const Center(child: CircularProgressIndicator());
+          }
+          final all = GuideRequest.sorted(
+            (snapshot.data?.docs ?? const []).map(GuideRequest.fromDoc),
+          );
+          final past = all.where((r) => !r.open).toList();
+          // Convite só no atendimento concluído mais recente de cada pessoa.
+          final offerLink = <String>{};
+          final seenPeople = <String>{};
+          for (final r in past) {
+            if (r.done && seenPeople.add(r.requesterId)) offerLink.add(r.id);
+          }
+          final stats = GuideStats.of(all);
+          final avg = stats.average;
+          return PageBody(
+            children: [
               Card(
                 child: Padding(
                   padding: const EdgeInsets.all(16),
                   child: Column(
-                    crossAxisAlignment: CrossAxisAlignment.stretch,
+                    crossAxisAlignment: CrossAxisAlignment.start,
                     children: [
+                      Row(
+                        children: [
+                          Expanded(
+                            child: Text(
+                              'Seu perfil de guia',
+                              style: theme.textTheme.titleMedium?.copyWith(
+                                fontWeight: FontWeight.w800,
+                              ),
+                            ),
+                          ),
+                          if (guide?.verified ?? false) const VerifiedBadge(),
+                        ],
+                      ),
+                      const SizedBox(height: 10),
                       Text(
-                        '${r.requesterName} • ${r.statusLabel}',
-                        style: const TextStyle(fontWeight: FontWeight.w800),
+                        '${stats.done} '
+                        '${stats.done == 1 ? 'acompanhamento concluído' : 'acompanhamentos concluídos'}',
                       ),
                       const SizedBox(height: 4),
-                      RequestRoute(r),
-                      if (r.rating != null) ...[
-                        const SizedBox(height: 8),
-                        RatingStars(r.rating!.toDouble()),
-                        if (r.ratingComment.isNotEmpty)
-                          Text('"${r.ratingComment}"'),
-                      ] else if (r.done)
-                        const Padding(
-                          padding: EdgeInsets.only(top: 6),
-                          child: Text('Ainda não avaliado.'),
+                      if (avg == null)
+                        const Text('Ainda sem avaliações.')
+                      else
+                        Wrap(
+                          spacing: 8,
+                          crossAxisAlignment: WrapCrossAlignment.center,
+                          children: [
+                            RatingStars(avg),
+                            Text(
+                              '${formatRating(avg)} de 5 • ${stats.ratingCount} '
+                              '${stats.ratingCount == 1 ? 'avaliação' : 'avaliações'}',
+                            ),
+                          ],
                         ),
+                      if (!(guide?.verified ?? false)) ...[
+                        const SizedBox(height: 10),
+                        Text(
+                          'A equipe do Caminho Livre confere os perfis de guia. '
+                          'Depois disso, aparece o selo "Verificado pela equipe".',
+                          style: TextStyle(
+                            color: theme.colorScheme.onSurfaceVariant,
+                          ),
+                        ),
+                      ],
                     ],
                   ),
                 ),
               ),
-          ],
-        );
-      },
+              const SizedBox(height: 16),
+              const SectionTitle(
+                'Pessoas que você acompanha',
+                subtitle:
+                    'Os pedidos delas chegam a você mesmo de longe. Cada pessoa '
+                    'confirma o convite, e qualquer um dos dois pode desfazer.',
+              ),
+              if (links.isEmpty)
+                const Card(
+                  child: Padding(
+                    padding: EdgeInsets.all(20),
+                    child: Text(
+                      'Ninguém ainda. Depois de um atendimento concluído, toque '
+                      'em "Salvar como pessoa que acompanho".',
+                    ),
+                  ),
+                ),
+              for (final link in links.values)
+                Card(
+                  child: ListTile(
+                    minTileHeight: 64,
+                    leading: Icon(
+                      link.confirmed
+                          ? Icons.favorite_rounded
+                          : Icons.hourglass_top_rounded,
+                      color: theme.colorScheme.tertiary,
+                    ),
+                    title: Text(
+                      link.personName,
+                      style: const TextStyle(fontWeight: FontWeight.w700),
+                    ),
+                    subtitle: Text(
+                      link.confirmed ? 'Confirmado' : 'Aguardando confirmação',
+                    ),
+                    trailing: TextButton(
+                      onPressed: () async {
+                        try {
+                          await GuideLinks.remove(link);
+                          AppState.instance.announce(
+                            '${link.personName} saiu da sua lista.',
+                            assistive: false,
+                          );
+                        } catch (_) {
+                          AppState.instance.announce(
+                            'Não foi possível remover agora.',
+                            assistive: false,
+                          );
+                        }
+                      },
+                      child: const Text('Remover'),
+                    ),
+                  ),
+                ),
+              const SizedBox(height: 16),
+              const SectionTitle('Atendimentos anteriores'),
+              if (past.isEmpty)
+                const Card(
+                  child: Padding(
+                    padding: EdgeInsets.all(20),
+                    child: Text('Nenhum atendimento encerrado ainda.'),
+                  ),
+                ),
+              for (final r in past)
+                Card(
+                  child: Padding(
+                    padding: const EdgeInsets.all(16),
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.stretch,
+                      children: [
+                        Text(
+                          '${r.requesterName} • ${r.statusLabel}',
+                          style: const TextStyle(fontWeight: FontWeight.w800),
+                        ),
+                        const SizedBox(height: 4),
+                        RequestRoute(r),
+                        if (r.rating != null) ...[
+                          const SizedBox(height: 8),
+                          RatingStars(r.rating!.toDouble()),
+                          if (r.ratingComment.isNotEmpty)
+                            Text('"${r.ratingComment}"'),
+                        ] else if (r.done)
+                          const Padding(
+                            padding: EdgeInsets.only(top: 6),
+                            child: Text('Ainda não avaliado.'),
+                          ),
+                        if (offerLink.contains(r.id) &&
+                            links[r.requesterId] == null) ...[
+                          const SizedBox(height: 10),
+                          ProposeLinkButton(request: r),
+                        ],
+                      ],
+                    ),
+                  ),
+                ),
+            ],
+          );
+        },
+      ),
     );
   }
+}
+
+/// "há 5 minutos", "há 3 horas", "há 2 dias".
+String _ago(DateTime? at) {
+  if (at == null) return 'agora';
+  final d = DateTime.now().difference(at);
+  if (d.inMinutes < 1) return 'agora';
+  if (d.inHours < 1) {
+    return 'há ${d.inMinutes} ${d.inMinutes == 1 ? 'minuto' : 'minutos'}';
+  }
+  if (d.inDays < 1) {
+    return 'há ${d.inHours} ${d.inHours == 1 ? 'hora' : 'horas'}';
+  }
+  return 'há ${d.inDays} ${d.inDays == 1 ? 'dia' : 'dias'}';
 }

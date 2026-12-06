@@ -84,6 +84,8 @@ class AccountService {
       _mine('segments', 'reporterId', uid),
       _mine('guideRequests', 'requesterId', uid),
       _mine('guideRequests', 'guideId', uid),
+      _mine('guideLinks', 'guideId', uid),
+      _mine('guideLinks', 'personId', uid),
     ]);
     Map<String, dynamic>? data(Object? snap) =>
         (snap as DocumentSnapshot<Map<String, dynamic>>).data();
@@ -105,6 +107,8 @@ class AccountService {
       'trechosRegistrados': docs(results[3]),
       'pedidosDeAcompanhamentoFeitos': docs(results[4]),
       'pedidosDeAcompanhamentoRecebidos': docs(results[5]),
+      'pessoasQueAcompanho': docs(results[6]),
+      'meusGuiasDePreferencia': docs(results[7]),
       'observacao':
           'Contatos de emergência, destinos recentes e, sem o seu '
           'consentimento, as informações de saúde ficam só no aparelho.',
@@ -159,6 +163,11 @@ class AccountService {
     for (final field in ['requesterId', 'guideId']) {
       refs.addAll(
         (await _mine('guideRequests', field, uid)).map((d) => d.reference),
+      );
+    }
+    for (final field in ['guideId', 'personId']) {
+      refs.addAll(
+        (await _mine('guideLinks', field, uid)).map((d) => d.reference),
       );
     }
     refs

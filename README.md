@@ -15,7 +15,7 @@ pontilhada), para não depender só da cor.
 
 ## Funcionalidades
 
-- **Mapa com raio de cobertura** (2 km por padrão, ajustável): mostra só o que
+- **Mapa com raio de cobertura** (250 m, 500 m, 750 m ou 1 km; padrão 500 m): mostra só o que
   está ao redor, acompanha a pessoa e prioriza o que está à frente.
 - **Rotas acessíveis**: alternativas classificadas pelo perfil da pessoa, com
   aviso antecipado e opção de continuar ou desviar.
@@ -205,3 +205,22 @@ define o menu inferior e as telas:
   A nota entra no pedido e na média do guia (`ratingSum`/`ratingCount`) na
   mesma gravação, conferida pelas regras.
 - **Guia verificado**: a equipe dá o selo no portal, em "Guias voluntários".
+
+### Raios e busca de guias
+
+- **Mapa**: 250 m, 500 m (padrão), 750 m ou 1 km. O raio limita o que o mapa
+  mostra, os alertas antecipados e as perguntas "ainda existe?", e acompanha a
+  pessoa. Raios salvos de versões antigas vão para a opção mais próxima.
+- **Busca de guias**: sempre 1 km a partir de quem pede, qualquer que seja o
+  raio do mapa (`rankGuides` em `lib/services/guide_service.dart`,
+  `GuideFinder` em `lib/services/guide_finder.dart`). Ordem: guias de
+  preferência (a qualquer distância), depois os mais próximos.
+- **Ponto e raio do guia**: o guia define um ponto de atendimento (guardado
+  arredondado, cerca de 100 m, com `geohash`) e até onde vai (250 m a 1 km).
+  Só aparece para quem está dentro desse raio.
+- **Pessoas que o guia acompanha** (`guideLinks/{guideId}_{personId}`): o guia
+  convida alguém que já atendeu, a pessoa confirma, e qualquer um dos dois
+  desfaz. Os pedidos dela chegam ao guia a qualquer distância.
+- **Privacidade**: o pedido leva só a distância aproximada (`approxDistance`).
+  Fora do raio, o guia vê a distância e o tempo a pé antes de aceitar. A
+  posição exata só vai depois do aceite, se a pessoa compartilhar.

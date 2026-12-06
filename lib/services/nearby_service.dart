@@ -53,10 +53,19 @@ class NearbyService {
   NearbyService._();
 
   /// Raio padrão de cobertura do mapa e dos alertas.
-  static const defaultRadius = 2000.0;
+  static const defaultRadius = 500.0;
 
   /// Opções oferecidas nas configurações.
-  static const radiusOptions = <double>[500, 1000, 2000, 5000];
+  static const radiusOptions = <double>[250, 500, 750, 1000];
+
+  /// Maior raio do mapa; também é o raio fixo da busca de guias.
+  static const maxRadius = 1000.0;
+
+  /// Ajusta um raio salvo (de versões antigas, por exemplo 2 km) para a
+  /// opção mais próxima.
+  static double snapRadius(double meters) => radiusOptions.reduce(
+    (a, b) => (a - meters).abs() <= (b - meters).abs() ? a : b,
+  );
 
   /// Abertura (graus, para cada lado) considerada "à frente".
   static const aheadAngle = 60.0;

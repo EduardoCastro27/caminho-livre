@@ -266,8 +266,11 @@ service cloud.firestore {
       return data.keys().hasOnly([
           'name', 'region', 'availability', 'notes', 'skills', 'active',
           'updatedAt', 'since', 'ratingSum', 'ratingCount', 'lastRatedRequest',
-          'verified', 'verifiedAt'
+          'verified', 'verifiedAt', 'base', 'geohash', 'baseAt', 'serviceRadius'
         ])
+        && (!('base' in data) || data.base is latlng)
+        && (!('geohash' in data) || (data.geohash is string && data.geohash.size() <= 12))
+        && data.get('serviceRadius', 1000) in [250, 500, 750, 1000]
         && data.name is string && data.name.size() <= 80
         && data.notes is string && data.notes.size() <= 300
         && data.get('region', '') is string && data.get('region', '').size() <= 120
@@ -350,8 +353,11 @@ service cloud.firestore {
         && request.resource.data.keys().hasOnly([
           'requesterId', 'requesterName', 'requesterPhone', 'requesterProfile',
           'guideId', 'guideName', 'origin', 'destination', 'schedule',
-          'notes', 'status', 'createdAt'
-        ]);
+          'notes', 'status', 'createdAt', 'approxDistance'
+        ])
+        // Só a distância aproximada; a posição vai depois do aceite.
+        && request.resource.data.get('approxDistance', 0) is number
+        && request.resource.data.get('approxDistance', 0) >= 0;
       allow update: if registeredUser()
         // O guia aceita, recusa ou conclui (e apaga a posição ao encerrar).
         && ((resource.data.guideId == request.auth.uid
@@ -392,6 +398,45 @@ service cloud.firestore {
         || (registeredUser()
           && (resource.data.requesterId == request.auth.uid
             || resource.data.guideId == request.auth.uid));
+    }
+
+    // Vínculo "pessoa que acompanho": o guia propõe a partir de um pedido
+    // que atendeu, a pessoa confirma, e qualquer um dos dois desfaz.
+    match /guideLinks/{linkId} {
+      allow read: if admin()
+        || (registeredUser()
+          && (resource.data.guideId == request.auth.uid
+            || resource.data.personId == request.auth.uid));
+      allow create: if registeredUser()
+        && request.resource.data.guideId == request.auth.uid
+        && request.resource.data.personId != request.auth.uid
+        && linkId == request.resource.data.guideId + '_' + request.resource.data.personId
+        && request.resource.data.status == 'pendente'
+        && request.resource.data.createdAt == request.time
+        && request.resource.data.keys().hasOnly([
+          'guideId', 'personId', 'guideName', 'personName', 'fromRequest',
+          'status', 'createdAt'
+        ])
+        && request.resource.data.guideName is string
+        && request.resource.data.guideName.size() <= 80
+        && request.resource.data.personName is string
+        && request.resource.data.personName.size() <= 80
+        // Só quem o guia já atendeu (pedido aceito ou concluído).
+        && get(/databases/$(database)/documents/guideRequests/$(request.resource.data.fromRequest)).data.guideId == request.auth.uid
+        && get(/databases/$(database)/documents/guideRequests/$(request.resource.data.fromRequest)).data.requesterId == request.resource.data.personId
+        && get(/databases/$(database)/documents/guideRequests/$(request.resource.data.fromRequest)).data.status in ['aceito', 'concluido'];
+      // Só a pessoa confirma.
+      allow update: if registeredUser()
+        && resource.data.personId == request.auth.uid
+        && resource.data.status == 'pendente'
+        && request.resource.data.status == 'aceito'
+        && request.resource.data.diff(resource.data).affectedKeys()
+          .hasOnly(['status', 'acceptedAt'])
+        && request.resource.data.acceptedAt == request.time;
+      allow delete: if admin()
+        || (registeredUser()
+          && (resource.data.guideId == request.auth.uid
+            || resource.data.personId == request.auth.uid));
     }
 
     // Contador de envios por pessoa (ver withinQuota). Não guarda conteúdo.
