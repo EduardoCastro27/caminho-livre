@@ -257,21 +257,83 @@ service cloud.firestore {
       }
     }
 
+    // Campos do perfil de guia que só mudam por avaliação ou pela equipe.
+    function guideProtectedKeys() {
+      return ['ratingSum', 'ratingCount', 'lastRatedRequest', 'verified', 'verifiedAt'];
+    }
+
+    function validGuideProfile(data) {
+      return data.keys().hasOnly([
+          'name', 'region', 'availability', 'notes', 'skills', 'active',
+          'updatedAt', 'since', 'ratingSum', 'ratingCount', 'lastRatedRequest',
+          'verified', 'verifiedAt'
+        ])
+        && data.name is string && data.name.size() <= 80
+        && data.notes is string && data.notes.size() <= 300
+        && data.get('region', '') is string && data.get('region', '').size() <= 120
+        && data.get('availability', '') is string
+        && data.get('availability', '').size() <= 120
+        && data.skills is list && data.skills.size() <= 12
+        && data.active is bool;
+    }
+
+    // A média do guia só sobe junto com a nota de um pedido concluído de
+    // quem está avaliando, uma vez por pedido (o pedido vem em
+    // `lastRatedRequest`).
+    function validGuideRating(guideId) {
+      let reqId = request.resource.data.lastRatedRequest;
+      let path = /databases/$(database)/documents/guideRequests/$(reqId);
+      let before = get(path).data;
+      let after = getAfter(path).data;
+      return reqId is string
+        && before.requesterId == request.auth.uid
+        && before.guideId == guideId
+        && before.status == 'concluido'
+        && !('rating' in before)
+        && request.resource.data.ratingCount == resource.data.get('ratingCount', 0) + 1
+        && request.resource.data.ratingSum == resource.data.get('ratingSum', 0) + after.rating;
+    }
+
     // Perfil público de guia voluntário: o documento usa o uid do guia.
     match /guides/{guideId} {
       allow read: if registeredUser();
-      allow create, update: if registeredUser()
+      allow create: if registeredUser()
         && request.auth.uid == guideId
-        && request.resource.data.keys().hasOnly([
-          'name', 'region', 'availability', 'notes', 'skills', 'active',
-          'updatedAt'
-        ])
-        && request.resource.data.name is string
-        && request.resource.data.name.size() <= 80
-        && request.resource.data.notes is string
-        && request.resource.data.notes.size() <= 300
-        && request.resource.data.active is bool;
+        && validGuideProfile(request.resource.data)
+        && !request.resource.data.keys().hasAny(guideProtectedKeys());
+      allow update: if (registeredUser()
+          && request.auth.uid == guideId
+          && validGuideProfile(request.resource.data)
+          && !request.resource.data.diff(resource.data).affectedKeys()
+            .hasAny(guideProtectedKeys()))
+        // Quem foi acompanhado avalia (ver validGuideRating).
+        || (registeredUser()
+          && request.auth.uid != guideId
+          && request.resource.data.diff(resource.data).affectedKeys()
+            .hasOnly(['ratingSum', 'ratingCount', 'lastRatedRequest'])
+          && validGuideRating(guideId))
+        // A equipe confere o perfil e dá o selo "Verificado".
+        || (admin()
+          && request.resource.data.diff(resource.data).affectedKeys()
+            .hasOnly(['verified', 'verifiedAt'])
+          && request.resource.data.verified is bool);
       allow delete: if admin() || (registeredUser() && request.auth.uid == guideId);
+    }
+
+    // A nota no pedido precisa entrar na média do guia na mesma gravação
+    // (se o perfil de guia ainda existir).
+    function guideRatingCounted(guideId, requestId) {
+      let path = /databases/$(database)/documents/guides/$(guideId);
+      return !existsAfter(path)
+        || getAfter(path).data.get('lastRatedRequest', '') == requestId;
+    }
+
+    // A posição compartilhada só pode ser apagada por quem encerra o pedido.
+    function locationClearedOrKept() {
+      return !request.resource.data.diff(resource.data).affectedKeys()
+          .hasAny(['requesterLocation', 'locationAt'])
+        || (!('requesterLocation' in request.resource.data)
+          && !('locationAt' in request.resource.data));
     }
 
     // Pedidos de acompanhamento: visíveis só para quem pediu e para o guia.
@@ -290,16 +352,41 @@ service cloud.firestore {
           'guideId', 'guideName', 'origin', 'destination', 'schedule',
           'notes', 'status', 'createdAt'
         ]);
-      // O guia aceita, recusa ou conclui; quem pediu pode cancelar.
       allow update: if registeredUser()
+        // O guia aceita, recusa ou conclui (e apaga a posição ao encerrar).
         && ((resource.data.guideId == request.auth.uid
             && request.resource.data.status in ['aceito', 'recusado', 'concluido']
             && request.resource.data.diff(resource.data).affectedKeys()
-              .hasOnly(['status', 'guidePhone', 'updatedAt']))
+              .hasOnly(['status', 'guidePhone', 'updatedAt', 'requesterLocation', 'locationAt'])
+            && locationClearedOrKept())
+          // Quem pediu cancela (e apaga a posição).
           || (resource.data.requesterId == request.auth.uid
             && request.resource.data.status == 'cancelado'
             && request.resource.data.diff(resource.data).affectedKeys()
-              .hasOnly(['status', 'updatedAt'])));
+              .hasOnly(['status', 'updatedAt', 'requesterLocation', 'locationAt'])
+            && locationClearedOrKept())
+          // Quem pediu compartilha a posição só enquanto o pedido está aceito.
+          || (resource.data.requesterId == request.auth.uid
+            && resource.data.status == 'aceito'
+            && request.resource.data.status == 'aceito'
+            && request.resource.data.diff(resource.data).affectedKeys()
+              .hasOnly(['requesterLocation', 'locationAt'])
+            && (!('requesterLocation' in request.resource.data)
+              || (request.resource.data.requesterLocation is latlng
+                && request.resource.data.locationAt == request.time)))
+          // Quem pediu avalia o guia uma vez, depois de concluído.
+          || (resource.data.requesterId == request.auth.uid
+            && resource.data.status == 'concluido'
+            && !('rating' in resource.data)
+            && request.resource.data.diff(resource.data).affectedKeys()
+              .hasOnly(['rating', 'ratingComment', 'ratedAt'])
+            && request.resource.data.rating is int
+            && request.resource.data.rating >= 1
+            && request.resource.data.rating <= 5
+            && request.resource.data.get('ratingComment', '') is string
+            && request.resource.data.get('ratingComment', '').size() <= 300
+            && request.resource.data.ratedAt == request.time
+            && guideRatingCounted(resource.data.guideId, requestId)));
       // Quem pediu e o guia podem apagar o pedido (exclusão de conta).
       allow delete: if admin()
         || (registeredUser()

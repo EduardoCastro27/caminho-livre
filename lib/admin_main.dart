@@ -5,6 +5,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:latlong2/latlong.dart';
 
+import 'admin/guides_section.dart';
 import 'admin/validation_section.dart';
 import 'firebase_options.dart';
 import 'models/community.dart';
@@ -258,6 +259,8 @@ class AdminDashboardScreen extends StatelessWidget {
             children: const [
               ValidationSection(),
               SizedBox(height: 28),
+              GuidesSection(),
+              SizedBox(height: 16),
               _CityReportCard(),
               SizedBox(height: 16),
               _RegionIndexCard(),

@@ -4,7 +4,7 @@ import '../widgets/common.dart';
 
 /// Versão da política aceita no cadastro (gravada em `users/{uid}`).
 /// Mude a data quando o texto mudar de forma relevante.
-const privacyPolicyVersion = '2026-12-04';
+const privacyPolicyVersion = '2026-12-06';
 
 /// E-mail do encarregado de dados (DPO). Enquanto estiver vazio, a política
 /// orienta a usar as opções do próprio aplicativo.
@@ -51,10 +51,16 @@ class PrivacyPolicyScreen extends StatelessWidget {
                 'autorizar; sem isso, ficam só no aparelho.\n'
                 '• Localização: usada no aparelho para o mapa, as rotas e os '
                 'alertas. Só é enviada quando você grava um trecho ou marca um '
-                'ponto, e apenas o trecho ou ponto registrado.\n'
+                'ponto, e apenas o trecho ou ponto registrado. Durante um '
+                'acompanhamento aceito, você pode compartilhar sua posição com '
+                'o guia; ela é apagada quando o acompanhamento termina ou '
+                'quando você desliga.\n'
                 '• Registros: condições, nível, descrição e foto opcional.\n'
                 '• Guias: dados do perfil de guia e dos pedidos de '
-                'acompanhamento, vistos só por quem pediu e pelo guia.\n'
+                'acompanhamento, vistos só por quem pediu e pelo guia. Depois de '
+                'um acompanhamento, você pode avaliar o guia: a média aparece no '
+                'perfil dele, e o guia vê a nota e o comentário daquele '
+                'atendimento.\n'
                 '• Contatos de emergência e destinos recentes ficam só no '
                 'aparelho.',
           ),

@@ -11,6 +11,7 @@ import '../services/feedback_service.dart';
 import '../state/app_state.dart';
 import '../widgets/common.dart';
 import '../widgets/contribution.dart';
+import '../widgets/guide_widgets.dart';
 import 'emergency_contacts_screen.dart';
 import 'login_screen.dart';
 import 'privacy_policy_screen.dart';
@@ -26,7 +27,7 @@ class ProfileScreen extends StatelessWidget {
     return Scaffold(
       appBar: AppBar(
         title: const Text('Perfil e configurações'),
-        actions: const [ContrastButton()],
+        actions: const [RoleSwitchButton(), ContrastButton()],
       ),
       body: ListenableBuilder(
         listenable: state,
@@ -61,7 +62,11 @@ class ProfileScreen extends StatelessWidget {
                                     fontWeight: FontWeight.w800,
                                   ),
                                 ),
-                                Text(p.summary),
+                                Text(
+                                  state.isGuideMode
+                                      ? 'Guia voluntário'
+                                      : p.summary,
+                                ),
                                 if (state.isRegistered &&
                                     state.user?.email != null)
                                   Text(
@@ -83,13 +88,21 @@ class ProfileScreen extends StatelessWidget {
                           ),
                         ),
                         icon: const Icon(Icons.accessibility_new_rounded),
-                        label: const Text('Editar perfil assistivo'),
+                        label: Text(
+                          p.usageMode.canBeGuided
+                              ? 'Editar perfil assistivo'
+                              : 'Editar perfil',
+                        ),
                       ),
                     ],
                   ),
                 ),
               ),
               const SizedBox(height: 12),
+              if (state.isRegistered) ...[
+                const _UsageModeCard(),
+                const SizedBox(height: 12),
+              ],
               if (state.isRegistered)
                 FutureBuilder<int>(
                   future: AppQueries.instance.contributionsOf(state.user!.uid),
@@ -142,46 +155,50 @@ class ProfileScreen extends StatelessWidget {
                 ),
               const SizedBox(height: 24),
 
-              const SectionTitle('Feedback assistivo'),
-              Card(
-                child: Column(
-                  children: [
-                    SwitchListTile(
-                      secondary: const Icon(Icons.volume_up_rounded),
-                      title: const Text('Alertas por voz'),
-                      subtitle: const Text('Instruções e avisos falados.'),
-                      value: f.voice,
-                      onChanged: (_) => state.toggleFeedback(voice: true),
-                    ),
-                    const Divider(height: 1),
-                    SwitchListTile(
-                      secondary: const Icon(Icons.vibration_rounded),
-                      title: const Text('Alertas por vibração'),
-                      subtitle: const Text(
-                        'Padrões diferentes para atenção e bloqueio.',
+              if (!state.isGuideMode) ...[
+                const SectionTitle('Feedback assistivo'),
+                Card(
+                  child: Column(
+                    children: [
+                      SwitchListTile(
+                        secondary: const Icon(Icons.volume_up_rounded),
+                        title: const Text('Alertas por voz'),
+                        subtitle: const Text('Instruções e avisos falados.'),
+                        value: f.voice,
+                        onChanged: (_) => state.toggleFeedback(voice: true),
                       ),
-                      value: f.vibration,
-                      onChanged: (_) => state.toggleFeedback(vibration: true),
-                    ),
-                    const Divider(height: 1),
-                    SwitchListTile(
-                      secondary: const Icon(Icons.notifications_active_rounded),
-                      title: const Text('Sinais sonoros'),
-                      value: f.sounds,
-                      onChanged: (_) => state.toggleFeedback(sounds: true),
-                    ),
-                    const Divider(height: 1),
-                    SwitchListTile(
-                      secondary: const Icon(Icons.block_rounded),
-                      title: const Text('Evitar trechos bloqueados'),
-                      value: p.avoidBlocked,
-                      onChanged: (v) =>
-                          state.updateProfile(p.copyWith(avoidBlocked: v)),
-                    ),
-                  ],
+                      const Divider(height: 1),
+                      SwitchListTile(
+                        secondary: const Icon(Icons.vibration_rounded),
+                        title: const Text('Alertas por vibração'),
+                        subtitle: const Text(
+                          'Padrões diferentes para atenção e bloqueio.',
+                        ),
+                        value: f.vibration,
+                        onChanged: (_) => state.toggleFeedback(vibration: true),
+                      ),
+                      const Divider(height: 1),
+                      SwitchListTile(
+                        secondary: const Icon(
+                          Icons.notifications_active_rounded,
+                        ),
+                        title: const Text('Sinais sonoros'),
+                        value: f.sounds,
+                        onChanged: (_) => state.toggleFeedback(sounds: true),
+                      ),
+                      const Divider(height: 1),
+                      SwitchListTile(
+                        secondary: const Icon(Icons.block_rounded),
+                        title: const Text('Evitar trechos bloqueados'),
+                        value: p.avoidBlocked,
+                        onChanged: (v) =>
+                            state.updateProfile(p.copyWith(avoidBlocked: v)),
+                      ),
+                    ],
+                  ),
                 ),
-              ),
-              const SizedBox(height: 24),
+                const SizedBox(height: 24),
+              ],
 
               const SectionTitle('Aparência e leitura'),
               Card(
@@ -446,6 +463,90 @@ class ProfileScreen extends StatelessWidget {
 
 /// Confirmação da exclusão: senha (exigida pelo Firebase) e a escolha sobre
 /// os registros públicos.
+/// Forma de uso do app. Quem usa das duas formas troca de modo aqui com um
+/// toque; quem usa de uma forma só pode acrescentar a outra.
+class _UsageModeCard extends StatelessWidget {
+  const _UsageModeCard();
+
+  @override
+  Widget build(BuildContext context) {
+    final state = AppState.instance;
+    final mode = state.profile.usageMode;
+    final scheme = Theme.of(context).colorScheme;
+    return Card(
+      child: Padding(
+        padding: const EdgeInsets.all(16),
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          children: [
+            Text(
+              'Como você usa o app',
+              style: Theme.of(context).textTheme.titleMedium
+                  ?.copyWith(fontWeight: FontWeight.w800),
+            ),
+            const SizedBox(height: 4),
+            Text(
+              state.role.description,
+              style: TextStyle(color: scheme.onSurfaceVariant),
+            ),
+            const SizedBox(height: 12),
+            if (state.canSwitchRole)
+              SegmentedButton<AppRole>(
+                segments: const [
+                  ButtonSegment(
+                    value: AppRole.assisted,
+                    icon: Icon(Icons.directions_walk_rounded),
+                    label: Text('Ser guiado'),
+                  ),
+                  ButtonSegment(
+                    value: AppRole.guide,
+                    icon: Icon(Icons.volunteer_activism_rounded),
+                    label: Text('Ser guia'),
+                  ),
+                ],
+                selected: {state.role},
+                onSelectionChanged: (s) => state.setRole(s.first),
+                style: SegmentedButton.styleFrom(
+                  minimumSize: const Size(0, kTouchTarget),
+                ),
+              )
+            else
+              OutlinedButton.icon(
+                onPressed: () => state.setUsageMode(
+                  UsageMode.both,
+                  open: mode == UsageMode.guided
+                      ? AppRole.guide
+                      : AppRole.assisted,
+                ),
+                icon: Icon(
+                  mode == UsageMode.guided
+                      ? Icons.volunteer_activism_rounded
+                      : Icons.directions_walk_rounded,
+                ),
+                label: Text(
+                  mode == UsageMode.guided
+                      ? 'Também quero ser guia'
+                      : 'Também quero ser guiado',
+                ),
+              ),
+            if (mode == UsageMode.both)
+              TextButton(
+                onPressed: () => state.setUsageMode(
+                  state.isGuideMode ? UsageMode.volunteer : UsageMode.guided,
+                ),
+                child: Text(
+                  state.isGuideMode
+                      ? 'Usar só como guia'
+                      : 'Usar só para ser guiado',
+                ),
+              ),
+          ],
+        ),
+      ),
+    );
+  }
+}
+
 class _DeleteAccountDialog extends StatefulWidget {
   const _DeleteAccountDialog();
 

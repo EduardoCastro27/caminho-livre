@@ -27,7 +27,8 @@ pontilhada), para não depender só da cor.
 - **Validação coletiva**: "Esse problema ainda existe?" para quem passa perto;
   registros contestados ou sem confirmação recente ficam "possivelmente
   desatualizados".
-- **Guias voluntários**: pedir acompanhamento ou se oferecer como guia.
+- **Dois perfis**: quem quer ser guiado e quem quer ser guia (ou os dois, com
+  troca de modo em um toque). Veja "Perfis" abaixo.
 - **SOS**: botão flutuante para ligar a contatos de emergência ou ao SAMU.
 
 ## Ambiente local
@@ -181,3 +182,26 @@ validação". Ao validar, o principal vira `confirmada` ("Validado" no app),
 recebe as confirmações dos parecidos e eles saem do mapa como `duplicada`
 (`mergedInto` aponta para o principal). Também dá para marcar como resolvido
 ou rejeitar o grupo inteiro.
+
+## Perfis: guiado e guia
+
+No cadastro a pessoa escolhe "Ser guiado", "Ser guia" ou "As duas coisas"
+(`UsageMode` em `lib/models/user_profile.dart`). O modo em uso (`AppRole`)
+define o menu inferior e as telas:
+
+| | Modo guiado | Modo guia |
+| --- | --- | --- |
+| Menu | Início, Guias, Registrar, Perfil | Início, Atendimentos, Registrar, Perfil |
+| Mapa | busca e rotas pelo grau de dificuldade | só os indicadores, sem rotas |
+| Alertas | voz, vibração e sons, ajustados ao perfil | na tela e no leitor de tela |
+| Guias | guias de confiança, pedir ajuda, histórico e avaliação | pedidos (aceitar/recusar), disponibilidade e região, acompanhar trajeto, histórico e avaliações |
+
+- Quem escolheu as duas coisas troca de modo no Perfil, no mapa ou no botão da
+  barra superior. A escolha fica no aparelho.
+- **Acompanhar trajeto**: com o pedido aceito, quem pediu pode ligar
+  "Compartilhar minha localização com o guia" (`lib/services/location_share.dart`).
+  A posição fica no pedido e é apagada ao desligar, concluir ou cancelar.
+- **Avaliações**: depois de concluído, quem pediu dá de 1 a 5 estrelas uma vez.
+  A nota entra no pedido e na média do guia (`ratingSum`/`ratingCount`) na
+  mesma gravação, conferida pelas regras.
+- **Guia verificado**: a equipe dá o selo no portal, em "Guias voluntários".

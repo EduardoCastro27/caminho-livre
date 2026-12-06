@@ -104,8 +104,19 @@ class _MapHomeScreenState extends State<MapHomeScreen> {
   }
 
   void _onState() {
-    if (mounted) setState(() {});
+    if (!mounted) return;
+    // Rotas são do modo guiado: ao trocar para o modo guia, saem do mapa.
+    if (_state.isGuideMode && (_plans.isNotEmpty || _results.isNotEmpty)) {
+      _plans = const [];
+      _results = const [];
+      _destination = null;
+      _search.clear();
+    }
+    setState(() {});
   }
+
+  /// No modo guia os alertas aparecem só na tela, sem voz nem vibração.
+  bool get _assistive => !_state.isGuideMode;
 
   Future<void> _startLocation() async {
     final result = await LocationService.current();
@@ -212,6 +223,7 @@ class _MapHomeScreenState extends State<MapHomeScreen> {
                   '${_count(blocked, 'trecho inacessível', 'trechos inacessíveis')}'
                   ' e ${_count(caution, 'de atenção', 'de atenção')}.',
         speakIt: false,
+        assistive: _assistive,
       );
     } else if (_greeted) {
       // Novos registros que entraram no raio, na direção do deslocamento.
@@ -228,6 +240,7 @@ class _MapHomeScreenState extends State<MapHomeScreen> {
               ? AlertTone.danger
               : AlertTone.warning,
           speakIt: top.level == IndicatorLevel.blocked,
+          assistive: _assistive,
         );
       }
     }
@@ -247,6 +260,7 @@ class _MapHomeScreenState extends State<MapHomeScreen> {
         tone: item.level == IndicatorLevel.blocked
             ? AlertTone.danger
             : AlertTone.warning,
+        assistive: _assistive,
       );
       break; // Um aviso por vez.
     }
@@ -500,12 +514,16 @@ class _MapHomeScreenState extends State<MapHomeScreen> {
     required String title,
     required String address,
   }) {
-    final personal = _state.profile.personalLevel(level, type);
-    final note = _state.profile.personalNote(type);
+    // O nível ajustado ao perfil de saúde é do modo guiado.
+    final personal = _assistive
+        ? _state.profile.personalLevel(level, type)
+        : level;
+    final note = _assistive ? _state.profile.personalNote(type) : null;
     _state.announce(
       '$kind ${personal.label}: $title. $address.'
       '${record.possiblyOutdated ? ' Possivelmente desatualizado.' : ''}',
       speakIt: true,
+      assistive: _assistive,
     );
     showModalBottomSheet<void>(
       context: context,
@@ -643,7 +661,7 @@ class _MapHomeScreenState extends State<MapHomeScreen> {
                 'Mapa de acessibilidade. ${reports.length} obstáculos e '
                 '${segments.length} trechos '
                 '${exploring ? "nesta área" : "no raio de ${NearbyService.radiusLabel(radius)}"}. '
-                'Use a busca para planejar uma rota.',
+                '${_assistive ? 'Use a busca para planejar uma rota.' : ''}',
             child: FlutterMap(
               mapController: _map,
               options: MapOptions(
@@ -723,16 +741,22 @@ class _MapHomeScreenState extends State<MapHomeScreen> {
               child: Column(
                 crossAxisAlignment: CrossAxisAlignment.stretch,
                 children: [
-                  _SearchBar(
-                    controller: _search,
-                    focusNode: _searchFocus,
-                    busy: _busy,
-                    hasRoute: _plans.isNotEmpty,
-                    onSearch: _runSearch,
-                    onClear: _clearRoute,
-                  ),
+                  if (_assistive)
+                    _SearchBar(
+                      controller: _search,
+                      focusNode: _searchFocus,
+                      busy: _busy,
+                      hasRoute: _plans.isNotEmpty,
+                      onSearch: _runSearch,
+                      onClear: _clearRoute,
+                    )
+                  else
+                    const _GuideModeHeader(),
                   if (_results.isNotEmpty) _ResultsList(_results, _choose),
-                  if (_plans.isEmpty && _results.isEmpty && !_busy)
+                  if (_assistive &&
+                      _plans.isEmpty &&
+                      _results.isEmpty &&
+                      !_busy)
                     ListenableBuilder(
                       listenable: _state,
                       builder: (context, _) => _QuickDestinations(
@@ -767,6 +791,19 @@ class _MapHomeScreenState extends State<MapHomeScreen> {
                         crossAxisAlignment: WrapCrossAlignment.center,
                         children: [
                           const LevelLegend(compact: true),
+                          if (_state.canSwitchRole)
+                            _MapChip(
+                              icon: _assistive
+                                  ? Icons.volunteer_activism_rounded
+                                  : Icons.directions_walk_rounded,
+                              label: _assistive
+                                  ? 'Trocar para modo guia'
+                                  : 'Trocar para modo guiado',
+                              tooltip:
+                                  'Você usa o app das duas formas. '
+                                  'Toque para trocar de modo.',
+                              onTap: _state.switchRole,
+                            ),
                           if (_me != null)
                             _MapChip(
                               icon: Icons.radar_rounded,
@@ -861,6 +898,41 @@ class _MapHomeScreenState extends State<MapHomeScreen> {
             ),
           ),
         ],
+      ),
+    );
+  }
+}
+
+/// Topo do mapa no modo guia: sem busca de rota, que é do modo guiado.
+class _GuideModeHeader extends StatelessWidget {
+  const _GuideModeHeader();
+
+  @override
+  Widget build(BuildContext context) {
+    final scheme = Theme.of(context).colorScheme;
+    return Material(
+      color: scheme.surface,
+      elevation: 3,
+      borderRadius: BorderRadius.circular(28),
+      child: Padding(
+        padding: const EdgeInsets.fromLTRB(16, 10, 8, 10),
+        child: Row(
+          children: [
+            Icon(Icons.volunteer_activism_rounded, color: scheme.primary),
+            const SizedBox(width: 12),
+            const Expanded(
+              child: Text(
+                'Modo guia • Veja os trechos sinalizados e registre o que '
+                'encontrar.',
+                style: TextStyle(fontWeight: FontWeight.w700),
+              ),
+            ),
+            TextButton(
+              onPressed: () => homeTab.value = 1,
+              child: const Text('Pedidos'),
+            ),
+          ],
+        ),
       ),
     );
   }
@@ -1133,23 +1205,27 @@ class _MapControls extends StatelessWidget {
         return Column(
           mainAxisSize: MainAxisSize.min,
           children: [
-            _RoundButton(
-              icon: voice ? Icons.volume_up_rounded : Icons.volume_off_rounded,
-              tooltip: voice
-                  ? 'Voz ativa. Toque para pausar'
-                  : 'Voz pausada. Toque para ativar',
-              highlighted: voice,
-              onPressed: () {
-                state.toggleFeedback(voice: true);
-                state.announce(
-                  voice
-                      ? 'Alertas por voz desativados.'
-                      : 'Alertas por voz ativados.',
-                  speakIt: !voice,
-                );
-              },
-            ),
-            const SizedBox(height: 10),
+            if (!state.isGuideMode) ...[
+              _RoundButton(
+                icon: voice
+                    ? Icons.volume_up_rounded
+                    : Icons.volume_off_rounded,
+                tooltip: voice
+                    ? 'Voz ativa. Toque para pausar'
+                    : 'Voz pausada. Toque para ativar',
+                highlighted: voice,
+                onPressed: () {
+                  state.toggleFeedback(voice: true);
+                  state.announce(
+                    voice
+                        ? 'Alertas por voz desativados.'
+                        : 'Alertas por voz ativados.',
+                    speakIt: !voice,
+                  );
+                },
+              ),
+              const SizedBox(height: 10),
+            ],
             _RoundButton(
               icon: state.darkMode
                   ? Icons.light_mode_rounded

@@ -86,22 +86,25 @@ class AppQueries {
   }
 
   /// Guias voluntários com perfil ativo.
-  late final Stream<QuerySnapshot<Map<String, dynamic>>> activeGuides = _db
+  /// Um stream novo por chamada: cada tela recebe o resultado atual.
+  Stream<QuerySnapshot<Map<String, dynamic>>> get activeGuides => _db
       .collection('guides')
       .where('active', isEqualTo: true)
       .limit(50)
       .snapshots();
 
+  /// Pedidos feitos pela pessoa.
   Stream<QuerySnapshot<Map<String, dynamic>>> requestsByMe(String uid) => _db
       .collection('guideRequests')
       .where('requesterId', isEqualTo: uid)
-      .limit(20)
+      .limit(50)
       .snapshots();
 
+  /// Pedidos recebidos pelo guia.
   Stream<QuerySnapshot<Map<String, dynamic>>> requestsForMe(String uid) => _db
       .collection('guideRequests')
       .where('guideId', isEqualTo: uid)
-      .limit(20)
+      .limit(100)
       .snapshots();
 
   Future<int> contributionsOf(String uid) async {

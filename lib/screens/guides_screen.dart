@@ -1,24 +1,20 @@
 import 'package:cloud_firestore/cloud_firestore.dart';
 import 'package:flutter/material.dart';
-import 'package:url_launcher/url_launcher.dart';
 
 import '../data/queries.dart';
+import '../services/guide_service.dart';
+import '../services/location_share.dart';
 import '../state/app_state.dart';
 import '../widgets/common.dart';
-import 'login_screen.dart';
+import '../widgets/guide_widgets.dart';
 
-const _statusLabels = {
-  'pendente': 'Aguardando resposta',
-  'aceito': 'Aceito',
-  'recusado': 'Recusado',
-  'cancelado': 'Cancelado',
-  'concluido': 'Concluído',
-};
-
-/// Rede de apoio: lista de guias voluntários, pedidos de acompanhamento e
-/// cadastro de quem quer ajudar.
+/// Rede de apoio do modo guiado: guias disponíveis (os de confiança
+/// primeiro), pedido de acompanhamento e histórico com avaliações.
 class GuidesScreen extends StatelessWidget {
   const GuidesScreen({super.key});
+
+  /// Guia escolhido na lista, para já vir selecionado no pedido.
+  static final preselected = ValueNotifier<String?>(null);
 
   @override
   Widget build(BuildContext context) {
@@ -26,17 +22,14 @@ class GuidesScreen extends StatelessWidget {
       length: 3,
       child: Scaffold(
         appBar: AppBar(
-          title: const Text('Guias e rede de apoio'),
-          actions: const [ContrastButton()],
+          title: const Text('Guias'),
+          actions: const [RoleSwitchButton(), ContrastButton()],
           bottom: const TabBar(
             labelStyle: TextStyle(fontWeight: FontWeight.w800, fontSize: 15),
             tabs: [
               Tab(text: 'Guias', icon: Icon(Icons.groups_rounded)),
               Tab(text: 'Pedir ajuda', icon: Icon(Icons.front_hand_rounded)),
-              Tab(
-                text: 'Ser guia',
-                icon: Icon(Icons.volunteer_activism_rounded),
-              ),
+              Tab(text: 'Histórico', icon: Icon(Icons.history_rounded)),
             ],
           ),
         ),
@@ -45,10 +38,10 @@ class GuidesScreen extends StatelessWidget {
           builder: (context, _) {
             final state = AppState.instance;
             if (!state.firebaseReady || !state.isRegistered) {
-              return const _LoginRequired();
+              return const LoginRequired();
             }
             return const TabBarView(
-              children: [_GuidesList(), _RequestTab(), _VolunteerTab()],
+              children: [_GuidesList(), _RequestTab(), _HistoryTab()],
             );
           },
         ),
@@ -57,42 +50,20 @@ class GuidesScreen extends StatelessWidget {
   }
 }
 
-class _LoginRequired extends StatelessWidget {
-  const _LoginRequired();
-
-  @override
-  Widget build(BuildContext context) {
-    return PageBody(
-      children: [
-        const SizedBox(height: 24),
-        Icon(
-          Icons.diversity_3_rounded,
-          size: 72,
-          color: Theme.of(context).colorScheme.primary,
-        ),
-        const SizedBox(height: 16),
-        Text(
-          'Entre para usar a rede de apoio',
-          textAlign: TextAlign.center,
-          style: Theme.of(context).textTheme.headlineSmall
-              ?.copyWith(fontWeight: FontWeight.w800),
-        ),
-        const SizedBox(height: 8),
-        const Text(
-          'Para sua segurança, pedidos de acompanhamento e o cadastro de guias '
-          'voluntários exigem uma conta.',
-          textAlign: TextAlign.center,
-        ),
-        const SizedBox(height: 20),
-        FilledButton(
-          onPressed: () => Navigator.of(
-            context,
-          ).push(MaterialPageRoute<void>(builder: (_) => const LoginScreen())),
-          child: const Text('Entrar ou criar conta'),
-        ),
-      ],
-    );
-  }
+List<GuideInfo> _guidesFrom(
+  QuerySnapshot<Map<String, dynamic>>? snap,
+  String myUid,
+) {
+  final list = [
+    for (final d in snap?.docs ?? const [])
+      if (d.id != myUid) GuideInfo.fromMap(d.id, d.data()),
+  ];
+  // Verificados e mais bem avaliados primeiro.
+  list.sort((a, b) {
+    if (a.verified != b.verified) return a.verified ? -1 : 1;
+    return (b.average ?? 0).compareTo(a.average ?? 0);
+  });
+  return list;
 }
 
 class _GuidesList extends StatelessWidget {
@@ -100,7 +71,8 @@ class _GuidesList extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final myUid = AppState.instance.user!.uid;
+    final state = AppState.instance;
+    final myUid = state.user!.uid;
     return StreamBuilder<QuerySnapshot<Map<String, dynamic>>>(
       stream: AppQueries.instance.activeGuides,
       builder: (context, snapshot) {
@@ -112,39 +84,65 @@ class _GuidesList extends StatelessWidget {
         if (!snapshot.hasData) {
           return const Center(child: CircularProgressIndicator());
         }
-        final guides = snapshot.data!.docs;
+        final guides = _guidesFrom(snapshot.data, myUid);
+        final trusted = guides
+            .where((g) => state.isTrustedGuide(g.id))
+            .toList();
+        final others = guides
+            .where((g) => !state.isTrustedGuide(g.id))
+            .toList();
+        final away = state.profile.trustedGuides.length - trusted.length;
+
+        Widget card(GuideInfo g) => Padding(
+          padding: const EdgeInsets.only(bottom: 10),
+          child: GuideProfileCard(
+            guide: g,
+            trusted: state.isTrustedGuide(g.id),
+            onToggleTrusted: () => state.toggleTrustedGuide(g.id, g.name),
+            onRequest: () {
+              GuidesScreen.preselected.value = g.id;
+              DefaultTabController.of(context).animateTo(1);
+            },
+          ),
+        );
+
         return PageBody(
           children: [
-            const SectionTitle(
-              'Guias voluntários disponíveis',
+            if (trusted.isNotEmpty || away > 0) ...[
+              const SectionTitle(
+                'Seus guias de confiança',
+                subtitle: 'Toque no coração de um guia para guardá-lo aqui.',
+              ),
+              for (final g in trusted) card(g),
+              if (away > 0)
+                Padding(
+                  padding: const EdgeInsets.only(bottom: 16),
+                  child: Text(
+                    away == 1
+                        ? '1 guia de confiança está indisponível agora.'
+                        : '$away guias de confiança estão indisponíveis agora.',
+                  ),
+                ),
+            ],
+            SectionTitle(
+              trusted.isEmpty
+                  ? 'Guias disponíveis'
+                  : 'Outros guias disponíveis',
               subtitle:
                   'Moradores, acompanhantes e voluntários que se ofereceram '
                   'para ajudar em trajetos e travessias.',
             ),
-            if (guides.isEmpty)
+            if (others.isEmpty)
               const Card(
                 child: Padding(
                   padding: EdgeInsets.all(20),
                   child: Text(
-                    'Ainda não há guias ativos. Convide alguém de confiança '
-                    'para se cadastrar na aba "Ser guia".',
+                    'Nenhum outro guia disponível agora. Convide alguém de '
+                    'confiança a criar uma conta e escolher "Ser guia".',
                   ),
                 ),
               ),
-            for (final doc in guides)
-              Padding(
-                padding: const EdgeInsets.only(bottom: 10),
-                child: _GuideCard(
-                  data: doc.data(),
-                  isMe: doc.id == myUid,
-                  onRequest: doc.id == myUid
-                      ? null
-                      : () {
-                          _RequestTab.preselected.value = doc.id;
-                          DefaultTabController.of(context).animateTo(1);
-                        },
-                ),
-              ),
+            for (final g in others) card(g),
           ],
         );
       },
@@ -152,89 +150,8 @@ class _GuidesList extends StatelessWidget {
   }
 }
 
-class _GuideCard extends StatelessWidget {
-  const _GuideCard({required this.data, required this.isMe, this.onRequest});
-
-  final Map<String, dynamic> data;
-  final bool isMe;
-  final VoidCallback? onRequest;
-
-  @override
-  Widget build(BuildContext context) {
-    final name = data['name'] as String? ?? 'Guia';
-    final initials = name
-        .split(' ')
-        .where((p) => p.isNotEmpty)
-        .take(2)
-        .map((p) => p[0].toUpperCase())
-        .join();
-    final skills = (data['skills'] as List<dynamic>? ?? []).whereType<String>();
-    return Card(
-      child: Padding(
-        padding: const EdgeInsets.all(16),
-        child: Column(
-          crossAxisAlignment: CrossAxisAlignment.stretch,
-          children: [
-            Row(
-              children: [
-                GradientAvatar(
-                  radius: 28,
-                  child: Text(
-                    initials,
-                    style: const TextStyle(
-                      fontWeight: FontWeight.w900,
-                      fontSize: 18,
-                    ),
-                  ),
-                ),
-                const SizedBox(width: 12),
-                Expanded(
-                  child: Column(
-                    crossAxisAlignment: CrossAxisAlignment.start,
-                    children: [
-                      Text(
-                        isMe ? '$name (você)' : name,
-                        style: Theme.of(context).textTheme.titleMedium
-                            ?.copyWith(fontWeight: FontWeight.w800),
-                      ),
-                      Text('Região: ${data['region'] ?? 'não informada'}'),
-                      Text('Horários: ${data['availability'] ?? 'a combinar'}'),
-                    ],
-                  ),
-                ),
-              ],
-            ),
-            if ((data['notes'] as String?)?.isNotEmpty == true) ...[
-              const SizedBox(height: 10),
-              Text(data['notes'] as String),
-            ],
-            if (skills.isNotEmpty) ...[
-              const SizedBox(height: 10),
-              Wrap(
-                spacing: 6,
-                runSpacing: 6,
-                children: [for (final s in skills) Chip(label: Text(s))],
-              ),
-            ],
-            if (onRequest != null) ...[
-              const SizedBox(height: 12),
-              FilledButton(
-                onPressed: onRequest,
-                child: const Text('Solicitar acompanhamento'),
-              ),
-            ],
-          ],
-        ),
-      ),
-    );
-  }
-}
-
 class _RequestTab extends StatefulWidget {
   const _RequestTab();
-
-  /// Guia escolhido na lista, para já vir selecionado no formulário.
-  static final preselected = ValueNotifier<String?>(null);
 
   @override
   State<_RequestTab> createState() => _RequestTabState();
@@ -256,16 +173,16 @@ class _RequestTabState extends State<_RequestTab> {
     if (p.street.isNotEmpty) {
       _origin.text = [p.street, p.number].where((e) => e.isNotEmpty).join(', ');
     }
-    _guideId = _RequestTab.preselected.value;
-    _RequestTab.preselected.addListener(_onPreselect);
+    _guideId = GuidesScreen.preselected.value;
+    GuidesScreen.preselected.addListener(_onPreselect);
   }
 
   void _onPreselect() =>
-      setState(() => _guideId = _RequestTab.preselected.value);
+      setState(() => _guideId = GuidesScreen.preselected.value);
 
   @override
   void dispose() {
-    _RequestTab.preselected.removeListener(_onPreselect);
+    GuidesScreen.preselected.removeListener(_onPreselect);
     for (final c in [_origin, _destination, _schedule, _notes]) {
       c.dispose();
     }
@@ -305,21 +222,24 @@ class _RequestTabState extends State<_RequestTab> {
 
   @override
   Widget build(BuildContext context) {
-    final uid = AppState.instance.user!.uid;
+    final state = AppState.instance;
+    final uid = state.user!.uid;
     return StreamBuilder<QuerySnapshot<Map<String, dynamic>>>(
       stream: AppQueries.instance.activeGuides,
       builder: (context, guidesSnap) {
-        final guides = <String, String>{
-          for (final d in guidesSnap.data?.docs ?? const [])
-            if (d.id != uid) d.id: d.data()['name'] as String? ?? 'Guia',
-        };
+        final list = _guidesFrom(guidesSnap.data, uid)
+          ..sort(
+            (a, b) =>
+                (state.isTrustedGuide(a.id) ? 0 : 1) -
+                (state.isTrustedGuide(b.id) ? 0 : 1),
+          );
+        final guides = {for (final g in list) g.id: g.name};
         if (_guideId != null && !guides.containsKey(_guideId)) _guideId = null;
         return Form(
           key: _formKey,
           child: PageBody(
             children: [
-              _MyRequests(uid: uid),
-              const SizedBox(height: 16),
+              _OpenRequests(uid: uid),
               const SectionTitle(
                 'Novo pedido de acompanhamento',
                 subtitle:
@@ -333,8 +253,18 @@ class _RequestTabState extends State<_RequestTab> {
                   prefixIcon: Icon(Icons.person_search_rounded),
                 ),
                 items: [
-                  for (final e in guides.entries)
-                    DropdownMenuItem(value: e.key, child: Text(e.value)),
+                  for (final g in list)
+                    DropdownMenuItem(
+                      value: g.id,
+                      child: Text(
+                        [
+                          g.name,
+                          if (state.isTrustedGuide(g.id)) '(de confiança)',
+                          if (g.verified) '• verificado',
+                        ].join(' '),
+                        overflow: TextOverflow.ellipsis,
+                      ),
+                    ),
                 ],
                 onChanged: (v) => setState(() => _guideId = v),
                 validator: (v) => v == null ? 'Escolha um guia.' : null,
@@ -401,8 +331,8 @@ class _RequestTabState extends State<_RequestTab> {
   }
 }
 
-class _MyRequests extends StatelessWidget {
-  const _MyRequests({required this.uid});
+class _OpenRequests extends StatelessWidget {
+  const _OpenRequests({required this.uid});
 
   final String uid;
 
@@ -411,42 +341,47 @@ class _MyRequests extends StatelessWidget {
     return StreamBuilder<QuerySnapshot<Map<String, dynamic>>>(
       stream: AppQueries.instance.requestsByMe(uid),
       builder: (context, snapshot) {
-        final docs = [...?snapshot.data?.docs]
-          ..sort((a, b) {
-            final ta = a.data()['createdAt'] as Timestamp?;
-            final tb = b.data()['createdAt'] as Timestamp?;
-            return (tb?.millisecondsSinceEpoch ?? 0).compareTo(
-              ta?.millisecondsSinceEpoch ?? 0,
-            );
-          });
-        final active = docs
-            .where((d) => ['pendente', 'aceito'].contains(d.data()['status']))
-            .toList();
-        if (active.isEmpty) return const SizedBox.shrink();
-        return Column(
-          crossAxisAlignment: CrossAxisAlignment.stretch,
-          children: [
-            const SectionTitle('Seus pedidos'),
-            for (final doc in active) _RequestStatusCard(doc: doc),
-          ],
+        final open = GuideRequest.sorted(
+          (snapshot.data?.docs ?? const []).map(GuideRequest.fromDoc),
+        ).where((r) => r.open).toList();
+        if (open.isEmpty) return const SizedBox.shrink();
+        return Padding(
+          padding: const EdgeInsets.only(bottom: 16),
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            children: [
+              const SectionTitle('Seus pedidos em andamento'),
+              for (final r in open) _OpenRequestCard(request: r),
+            ],
+          ),
         );
       },
     );
   }
 }
 
-class _RequestStatusCard extends StatelessWidget {
-  const _RequestStatusCard({required this.doc});
+class _OpenRequestCard extends StatelessWidget {
+  const _OpenRequestCard({required this.request});
 
-  final QueryDocumentSnapshot<Map<String, dynamic>> doc;
+  final GuideRequest request;
+
+  Future<void> _cancel(BuildContext context) async {
+    final state = AppState.instance;
+    try {
+      if (LocationShare.instance.isSharing(request.id)) {
+        await LocationShare.instance.stop(clear: false);
+      }
+      await GuideService.cancel(request);
+      state.announce('Pedido cancelado.', speakIt: false);
+    } catch (_) {
+      state.announce('Não foi possível cancelar o pedido agora.');
+    }
+  }
 
   @override
   Widget build(BuildContext context) {
-    final data = doc.data();
-    final status = data['status'] as String? ?? 'pendente';
-    final accepted = status == 'aceito';
     final scheme = Theme.of(context).colorScheme;
-    final phone = (data['guidePhone'] as String?)?.trim() ?? '';
+    final accepted = request.accepted;
     return Padding(
       padding: const EdgeInsets.only(bottom: 10),
       child: Semantics(
@@ -456,7 +391,7 @@ class _RequestStatusCard extends StatelessWidget {
           child: Padding(
             padding: const EdgeInsets.all(16),
             child: Column(
-              crossAxisAlignment: CrossAxisAlignment.start,
+              crossAxisAlignment: CrossAxisAlignment.stretch,
               children: [
                 Row(
                   children: [
@@ -469,32 +404,31 @@ class _RequestStatusCard extends StatelessWidget {
                     const SizedBox(width: 8),
                     Expanded(
                       child: Text(
-                        '${data['guideName']}: ${_statusLabels[status]}',
+                        '${request.guideName}: ${request.statusLabel}',
                         style: const TextStyle(fontWeight: FontWeight.w800),
                       ),
                     ),
                   ],
                 ),
                 const SizedBox(height: 6),
-                Text('${data['origin']} → ${data['destination']}'),
-                Text('Quando: ${data['schedule']}'),
+                RequestRoute(request),
+                if (accepted) ...[
+                  const SizedBox(height: 8),
+                  _ShareLocationTile(request: request),
+                ],
                 const SizedBox(height: 10),
                 Wrap(
                   spacing: 8,
                   runSpacing: 8,
                   children: [
-                    if (accepted && phone.isNotEmpty)
+                    if (accepted && request.guidePhone.isNotEmpty)
                       FilledButton.icon(
-                        onPressed: () =>
-                            launchUrl(Uri(scheme: 'tel', path: phone)),
+                        onPressed: () => callPhone(request.guidePhone),
                         icon: const Icon(Icons.call_rounded),
                         label: const Text('Ligar para o guia'),
                       ),
                     OutlinedButton(
-                      onPressed: () => doc.reference.update({
-                        'status': 'cancelado',
-                        'updatedAt': FieldValue.serverTimestamp(),
-                      }),
+                      onPressed: () => _cancel(context),
                       child: const Text('Cancelar pedido'),
                     ),
                   ],
@@ -508,273 +442,164 @@ class _RequestStatusCard extends StatelessWidget {
   }
 }
 
-class _VolunteerTab extends StatefulWidget {
-  const _VolunteerTab();
+/// Liga e desliga o compartilhamento da posição com o guia.
+class _ShareLocationTile extends StatelessWidget {
+  const _ShareLocationTile({required this.request});
 
-  @override
-  State<_VolunteerTab> createState() => _VolunteerTabState();
-}
-
-class _VolunteerTabState extends State<_VolunteerTab> {
-  static const _skillOptions = [
-    'Baixa visão / cegueira',
-    'Cadeira de rodas',
-    'Libras',
-    'Pessoas idosas',
-    'Travessias',
-    'Transporte público',
-  ];
-
-  final _region = TextEditingController();
-  final _availability = TextEditingController();
-  final _notes = TextEditingController();
-  List<String> _skills = [];
-  var _active = false;
-  var _loading = true;
-  var _saving = false;
-
-  DocumentReference<Map<String, dynamic>> get _doc => FirebaseFirestore.instance
-      .collection('guides')
-      .doc(AppState.instance.user!.uid);
-
-  @override
-  void initState() {
-    super.initState();
-    _load();
-  }
-
-  Future<void> _load() async {
-    try {
-      final data = (await _doc.get()).data();
-      if (data != null) {
-        _region.text = data['region'] as String? ?? '';
-        _availability.text = data['availability'] as String? ?? '';
-        _notes.text = data['notes'] as String? ?? '';
-        _skills = (data['skills'] as List<dynamic>? ?? [])
-            .whereType<String>()
-            .toList();
-        _active = data['active'] as bool? ?? false;
-      }
-    } catch (_) {}
-    if (mounted) setState(() => _loading = false);
-  }
-
-  @override
-  void dispose() {
-    _region.dispose();
-    _availability.dispose();
-    _notes.dispose();
-    super.dispose();
-  }
-
-  Future<void> _save({required bool active}) async {
-    if (active && _region.text.trim().isEmpty) {
-      showMessage(context, 'Informe a região onde pode ajudar.');
-      return;
-    }
-    final state = AppState.instance;
-    setState(() => _saving = true);
-    try {
-      await _doc.set({
-        'name': state.displayName,
-        'region': _region.text.trim(),
-        'availability': _availability.text.trim(),
-        'notes': _notes.text.trim(),
-        'skills': _skills,
-        'active': active,
-        'updatedAt': FieldValue.serverTimestamp(),
-      });
-      setState(() => _active = active);
-      state.announce(
-        active
-            ? 'Perfil de guia voluntário ativo. Obrigado por ajudar!'
-            : 'Perfil de guia pausado.',
-      );
-    } catch (_) {
-      state.announce('Não foi possível salvar seu perfil de guia.');
-    } finally {
-      if (mounted) setState(() => _saving = false);
-    }
-  }
+  final GuideRequest request;
 
   @override
   Widget build(BuildContext context) {
-    if (_loading) return const Center(child: CircularProgressIndicator());
-    final uid = AppState.instance.user!.uid;
-    return PageBody(
-      children: [
-        if (_active) _IncomingRequests(uid: uid),
-        SectionTitle(
-          'Quero ser guia voluntário',
-          subtitle: _active
-              ? 'Seu perfil está visível para quem precisa de apoio.'
-              : 'Ajude pessoas da sua região em trajetos e travessias.',
-        ),
-        TextField(
-          controller: _region,
-          decoration: const InputDecoration(
-            labelText: 'Região onde pode ajudar',
-            hintText: 'Ex.: Pedreira, Umarizal e Centro',
-            prefixIcon: Icon(Icons.map_rounded),
+    final share = LocationShare.instance;
+    return ListenableBuilder(
+      listenable: share,
+      builder: (context, _) {
+        final on = share.isSharing(request.id);
+        return Card(
+          margin: EdgeInsets.zero,
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            children: [
+              SwitchListTile(
+                secondary: const Icon(Icons.share_location_rounded),
+                title: const Text('Compartilhar minha localização com o guia'),
+                subtitle: Text(
+                  on
+                      ? '${request.guideName} vê onde você está até o fim do '
+                            'acompanhamento.'
+                      : 'Só durante este acompanhamento. Desligue quando quiser.',
+                ),
+                value: on,
+                onChanged: (v) {
+                  if (v) {
+                    share.start(request.reference!);
+                    AppState.instance.announce(
+                      'Compartilhando sua localização com ${request.guideName}.',
+                      speakIt: false,
+                    );
+                  } else {
+                    share.stop();
+                    AppState.instance.announce(
+                      'Localização não é mais compartilhada.',
+                      speakIt: false,
+                    );
+                  }
+                },
+              ),
+              if (share.error != null && !on)
+                Padding(
+                  padding: const EdgeInsets.fromLTRB(16, 0, 16, 12),
+                  child: Text(share.error!),
+                ),
+            ],
           ),
-        ),
-        const SizedBox(height: 12),
-        TextField(
-          controller: _availability,
-          decoration: const InputDecoration(
-            labelText: 'Disponibilidade',
-            hintText: 'Ex.: segunda a sexta, 14h às 19h',
-            prefixIcon: Icon(Icons.schedule_rounded),
-          ),
-        ),
-        const SizedBox(height: 12),
-        TextField(
-          controller: _notes,
-          maxLines: 3,
-          maxLength: 300,
-          decoration: const InputDecoration(
-            labelText: 'Como você pode ajudar',
-            hintText: 'Ex.: acompanho pessoas com baixa visão em estações.',
-          ),
-        ),
-        const Text(
-          'Experiência com',
-          style: TextStyle(fontWeight: FontWeight.w800),
-        ),
-        const SizedBox(height: 8),
-        ChoiceWrap(
-          options: _skillOptions,
-          isSelected: _skills.contains,
-          onTap: (s) => setState(
-            () => _skills = _skills.contains(s)
-                ? (_skills..remove(s))
-                : [..._skills, s],
-          ),
-        ),
-        const SizedBox(height: 20),
-        FilledButton.icon(
-          onPressed: _saving ? null : () => _save(active: true),
-          icon: const Icon(Icons.volunteer_activism_rounded),
-          label: Text(
-            _active ? 'Atualizar perfil de guia' : 'Ativar perfil de guia',
-          ),
-        ),
-        if (_active) ...[
-          const SizedBox(height: 8),
-          OutlinedButton(
-            onPressed: _saving ? null : () => _save(active: false),
-            child: const Text('Pausar disponibilidade'),
-          ),
-        ],
-      ],
+        );
+      },
     );
   }
 }
 
-class _IncomingRequests extends StatelessWidget {
-  const _IncomingRequests({required this.uid});
+class _HistoryTab extends StatelessWidget {
+  const _HistoryTab();
 
-  final String uid;
-
-  Future<void> _set(
-    DocumentReference<Map<String, dynamic>> ref,
-    String status,
-  ) async {
+  Future<void> _rate(BuildContext context, GuideRequest r) async {
+    final answer = await askRating(context, r.guideName);
+    if (answer == null) return;
     final state = AppState.instance;
     try {
-      await ref.update({
-        'status': status,
-        if (status == 'aceito') 'guidePhone': state.profile.phone,
-        'updatedAt': FieldValue.serverTimestamp(),
-      });
-      state.announce('Pedido ${_statusLabels[status]?.toLowerCase()}.');
+      await GuideService.rate(r, answer.$1, comment: answer.$2);
+      state.announce('Obrigado! Sua avaliação foi enviada.', speakIt: false);
     } catch (_) {
-      state.announce('Não foi possível atualizar o pedido.');
+      state.announce('Não foi possível enviar a avaliação agora.');
     }
   }
 
   @override
   Widget build(BuildContext context) {
+    final state = AppState.instance;
+    final uid = state.user!.uid;
     return StreamBuilder<QuerySnapshot<Map<String, dynamic>>>(
-      stream: AppQueries.instance.requestsForMe(uid),
+      stream: AppQueries.instance.requestsByMe(uid),
       builder: (context, snapshot) {
-        final docs = (snapshot.data?.docs ?? const [])
-            .where((d) => ['pendente', 'aceito'].contains(d.data()['status']))
-            .toList();
-        if (docs.isEmpty) return const SizedBox.shrink();
-        return Padding(
-          padding: const EdgeInsets.only(bottom: 20),
-          child: Column(
-            crossAxisAlignment: CrossAxisAlignment.stretch,
-            children: [
-              const SectionTitle('Pedidos recebidos'),
-              for (final doc in docs)
-                Card(
-                  child: Padding(
-                    padding: const EdgeInsets.all(16),
-                    child: Column(
-                      crossAxisAlignment: CrossAxisAlignment.start,
-                      children: [
-                        Text(
-                          '${doc.data()['requesterName']} • ${_statusLabels[doc.data()['status']]}',
-                          style: const TextStyle(fontWeight: FontWeight.w800),
-                        ),
-                        Text(
-                          '${doc.data()['origin']} → ${doc.data()['destination']}',
-                        ),
-                        Text('Quando: ${doc.data()['schedule']}'),
-                        if ((doc.data()['requesterProfile'] as String?)
-                                ?.isNotEmpty ==
-                            true)
-                          Text('Perfil: ${doc.data()['requesterProfile']}'),
-                        if ((doc.data()['notes'] as String?)?.isNotEmpty ==
-                            true)
-                          Text('Obs.: ${doc.data()['notes']}'),
-                        const SizedBox(height: 10),
-                        Wrap(
-                          spacing: 8,
-                          runSpacing: 8,
+        if (!snapshot.hasData) {
+          return const Center(child: CircularProgressIndicator());
+        }
+        final past = GuideRequest.sorted(
+          snapshot.data!.docs.map(GuideRequest.fromDoc),
+        ).where((r) => !r.open).toList();
+        return PageBody(
+          children: [
+            const SectionTitle(
+              'Seus pedidos de ajuda',
+              subtitle:
+                  'Avalie quem acompanhou você e guarde quem é de confiança.',
+            ),
+            if (past.isEmpty)
+              const Card(
+                child: Padding(
+                  padding: EdgeInsets.all(20),
+                  child: Text('Nenhum pedido encerrado ainda.'),
+                ),
+              ),
+            for (final r in past)
+              Card(
+                child: Padding(
+                  padding: const EdgeInsets.all(16),
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.stretch,
+                    children: [
+                      Text(
+                        '${r.guideName} • ${r.statusLabel}',
+                        style: const TextStyle(fontWeight: FontWeight.w800),
+                      ),
+                      const SizedBox(height: 4),
+                      RequestRoute(r),
+                      if (r.rating != null) ...[
+                        const SizedBox(height: 8),
+                        Row(
                           children: [
-                            if (doc.data()['status'] == 'pendente') ...[
-                              FilledButton(
-                                onPressed: () => _set(doc.reference, 'aceito'),
-                                child: const Text('Aceitar'),
-                              ),
-                              OutlinedButton(
-                                onPressed: () =>
-                                    _set(doc.reference, 'recusado'),
-                                child: const Text('Recusar'),
-                              ),
-                            ] else ...[
-                              if ((doc.data()['requesterPhone'] as String?)
-                                      ?.isNotEmpty ==
-                                  true)
-                                FilledButton.icon(
-                                  onPressed: () => launchUrl(
-                                    Uri(
-                                      scheme: 'tel',
-                                      path:
-                                          doc.data()['requesterPhone']
-                                              as String,
-                                    ),
-                                  ),
-                                  icon: const Icon(Icons.call_rounded),
-                                  label: const Text('Ligar'),
-                                ),
-                              OutlinedButton(
-                                onPressed: () =>
-                                    _set(doc.reference, 'concluido'),
-                                child: const Text('Marcar como concluído'),
-                              ),
-                            ],
+                            const Text('Sua avaliação: '),
+                            RatingStars(r.rating!.toDouble()),
                           ],
                         ),
+                        if (r.ratingComment.isNotEmpty)
+                          Text('"${r.ratingComment}"'),
                       ],
-                    ),
+                      const SizedBox(height: 10),
+                      Wrap(
+                        spacing: 8,
+                        runSpacing: 8,
+                        children: [
+                          if (r.canRate)
+                            FilledButton.icon(
+                              onPressed: () => _rate(context, r),
+                              icon: const Icon(Icons.star_rounded),
+                              label: const Text('Avaliar guia'),
+                            ),
+                          if (r.done && r.guideId.isNotEmpty)
+                            OutlinedButton.icon(
+                              onPressed: () => state.toggleTrustedGuide(
+                                r.guideId,
+                                r.guideName,
+                              ),
+                              icon: Icon(
+                                state.isTrustedGuide(r.guideId)
+                                    ? Icons.favorite_rounded
+                                    : Icons.favorite_border_rounded,
+                              ),
+                              label: Text(
+                                state.isTrustedGuide(r.guideId)
+                                    ? 'Guia de confiança'
+                                    : 'Guardar como de confiança',
+                              ),
+                            ),
+                        ],
+                      ),
+                    ],
                   ),
                 ),
-            ],
-          ),
+              ),
+          ],
         );
       },
     );

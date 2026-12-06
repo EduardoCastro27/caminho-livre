@@ -1,8 +1,22 @@
 import 'indicator.dart';
 
+/// Como a pessoa quer usar o app, escolhido no cadastro.
 enum UsageMode {
-  guided('guided', 'Quero ser guiado', 'Receber alertas e rotas adaptadas'),
-  volunteer('volunteer', 'Quero ajudar', 'Ser guia ou apoiar outras pessoas');
+  guided(
+    'guided',
+    'Ser guiado',
+    'Rotas, alertas e pedidos de guia adaptados a você',
+  ),
+  volunteer(
+    'volunteer',
+    'Ser guia',
+    'Ajudar outras pessoas em trajetos e travessias',
+  ),
+  both(
+    'both',
+    'As duas coisas',
+    'Alterne entre ser guiado e ser guia com um toque',
+  );
 
   const UsageMode(this.id, this.label, this.description);
 
@@ -10,8 +24,37 @@ enum UsageMode {
   final String label;
   final String description;
 
+  bool get canBeGuided => this != volunteer;
+  bool get canGuide => this != guided;
+
   static UsageMode fromId(String? id) =>
-      id == UsageMode.volunteer.id ? UsageMode.volunteer : UsageMode.guided;
+      values.firstWhere((m) => m.id == id, orElse: () => guided);
+}
+
+/// Modo em uso agora. Quem escolheu "as duas coisas" alterna entre eles.
+enum AppRole {
+  assisted('Modo guiado', 'Você está usando o app para ser guiado.'),
+  guide('Modo guia', 'Você está usando o app como guia voluntário.');
+
+  const AppRole(this.label, this.description);
+
+  final String label;
+  final String description;
+
+  /// Papel ativo: visitantes usam sempre o modo guiado; quem escolheu um
+  /// modo só fica nele; quem escolheu os dois usa a última escolha.
+  static AppRole resolve({
+    required UsageMode mode,
+    required bool registered,
+    AppRole preferred = assisted,
+  }) {
+    if (!registered) return assisted;
+    return switch (mode) {
+      UsageMode.guided => assisted,
+      UsageMode.volunteer => guide,
+      UsageMode.both => preferred,
+    };
+  }
 }
 
 enum Difficulty {
@@ -117,6 +160,7 @@ class UserProfile {
     this.feedback = const FeedbackPreferences(),
     this.avoidBlocked = true,
     this.healthConsent = false,
+    this.trustedGuides = const [],
   });
 
   final String name;
@@ -137,6 +181,9 @@ class UserProfile {
   /// condições, o grau de dificuldade e os auxílios. Sem ele, essas
   /// informações ficam só no aparelho.
   final bool healthConsent;
+
+  /// Guias de confiança (ids), mostrados primeiro na lista de guias.
+  final List<String> trustedGuides;
 
   bool get usesWheels =>
       conditions.contains('Cadeirante') ||
@@ -227,6 +274,7 @@ class UserProfile {
     FeedbackPreferences? feedback,
     bool? avoidBlocked,
     bool? healthConsent,
+    List<String>? trustedGuides,
   }) => UserProfile(
     name: name ?? this.name,
     email: email ?? this.email,
@@ -242,6 +290,7 @@ class UserProfile {
     feedback: feedback ?? this.feedback,
     avoidBlocked: avoidBlocked ?? this.avoidBlocked,
     healthConsent: healthConsent ?? this.healthConsent,
+    trustedGuides: trustedGuides ?? this.trustedGuides,
   );
 
   /// Campos de saúde (dados sensíveis pela LGPD). Só vão para a conta com
@@ -274,6 +323,7 @@ class UserProfile {
     'feedback': feedback.toJson(),
     'avoidBlocked': avoidBlocked,
     'healthConsent': healthConsent,
+    'trustedGuides': trustedGuides,
     // Mantido para compatibilidade com a primeira versão do perfil.
     'voiceGuidance': feedback.voice,
     if (healthConsent) ..._sensitive,
@@ -322,6 +372,7 @@ class UserProfile {
           : FeedbackPreferences(voice: json['voiceGuidance'] as bool? ?? true),
       avoidBlocked: json['avoidBlocked'] as bool? ?? true,
       healthConsent: json['healthConsent'] as bool? ?? false,
+      trustedGuides: list(json['trustedGuides']),
     );
   }
 }

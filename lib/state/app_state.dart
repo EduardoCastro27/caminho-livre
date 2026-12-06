@@ -89,6 +89,9 @@ class AppState extends ChangeNotifier {
         textScale = TextScale.fromName(json['textScale'] as String?);
         sosBubbleEnabled = json['sosBubbleEnabled'] as bool? ?? true;
         visitorMode = json['visitorMode'] as bool? ?? false;
+        preferredRole = json['activeRole'] == AppRole.guide.name
+            ? AppRole.guide
+            : AppRole.assisted;
         recordingPrivacySeen = json['recordingPrivacySeen'] as bool? ?? false;
         alertRadius =
             (json['alertRadius'] as num?)?.toDouble() ??
@@ -146,6 +149,7 @@ class AppState extends ChangeNotifier {
           'textScale': textScale.name,
           'sosBubbleEnabled': sosBubbleEnabled,
           'visitorMode': visitorMode,
+          'activeRole': preferredRole.name,
           'recordingPrivacySeen': recordingPrivacySeen,
           'alertRadius': alertRadius,
           // Guarda só as respostas mais recentes.
@@ -345,6 +349,58 @@ class AppState extends ChangeNotifier {
     await _pushRemoteProfile();
   }
 
+  // ------------------------------------------------------------ perfis
+
+  /// Última escolha de quem usa o app das duas formas.
+  AppRole preferredRole = AppRole.assisted;
+
+  /// Modo em uso: define o menu, as telas e os alertas.
+  AppRole get role => AppRole.resolve(
+    mode: profile.usageMode,
+    registered: isRegistered,
+    preferred: preferredRole,
+  );
+
+  bool get isGuideMode => role == AppRole.guide;
+
+  /// Pode trocar de modo com um toque.
+  bool get canSwitchRole => isRegistered && profile.usageMode == UsageMode.both;
+
+  void setRole(AppRole next) {
+    if (!canSwitchRole || next == role) return;
+    preferredRole = next;
+    _changed(sync: false);
+    announce('${next.label} ativado.', speakIt: false);
+  }
+
+  void switchRole() =>
+      setRole(role == AppRole.guide ? AppRole.assisted : AppRole.guide);
+
+  /// Muda a forma de uso e já abre o modo novo.
+  void setUsageMode(UsageMode mode, {AppRole? open}) {
+    profile = profile.copyWith(usageMode: mode);
+    if (open != null) preferredRole = open;
+    _changed();
+  }
+
+  bool isTrustedGuide(String uid) => profile.trustedGuides.contains(uid);
+
+  void toggleTrustedGuide(String uid, String name) {
+    final trusted = isTrustedGuide(uid);
+    profile = profile.copyWith(
+      trustedGuides: trusted
+          ? profile.trustedGuides.where((id) => id != uid).toList()
+          : [...profile.trustedGuides, uid],
+    );
+    _changed();
+    announce(
+      trusted
+          ? '$name saiu dos seus guias de confiança.'
+          : '$name agora é um guia de confiança.',
+      speakIt: false,
+    );
+  }
+
   // -------------------------------------------------- contatos de emergência
 
   void saveContact(EmergencyContact contact) {
@@ -377,7 +433,10 @@ class AppState extends ChangeNotifier {
     String message, {
     bool speakIt = true,
     AlertTone tone = AlertTone.info,
+    bool assistive = true,
   }) {
+    // Com [assistive] falso (modo guia), o aviso aparece só na tela e no
+    // leitor de tela, sem voz, vibração ou sons.
     final messenger = messengerKey.currentState;
     messenger
       ?..hideCurrentSnackBar()
@@ -395,11 +454,12 @@ class AppState extends ChangeNotifier {
         ),
       );
     final view = WidgetsBinding.instance.platformDispatcher.implicitView;
-    if (view != null && !profile.feedback.voice) {
+    if (view != null && (!profile.feedback.voice || !assistive)) {
       unawaited(
         SemanticsService.sendAnnouncement(view, message, TextDirection.ltr),
       );
     }
+    if (!assistive) return;
     unawaited(
       FeedbackService.instance.alert(
         message,
