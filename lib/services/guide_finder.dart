@@ -4,6 +4,7 @@ import 'package:latlong2/latlong.dart';
 
 import 'guide_service.dart';
 import 'location_service.dart';
+import 'moderation.dart';
 
 /// Guias disponíveis para quem pede ajuda: os de preferência (a qualquer
 /// distância) e os que atendem a até 1 km da posição atual, sempre com esse
@@ -65,12 +66,15 @@ class GuideFinder extends ChangeNotifier {
         for (final d in links.docs) d.data()['guideId'] as String? ?? '',
       }..remove('');
 
+      final blocked = await Moderation.blockedIds(uid)
+          .catchError((_) => <String>{});
       final found = await Future.wait([
         if (me != null) GuideLinks.near(me!),
         if (preferredIds.isNotEmpty) GuideLinks.byIds(preferredIds),
       ]);
+      // Quem a pessoa bloqueou some da lista.
       matches = rankGuides(
-        guides: found.expand((l) => l),
+        guides: found.expand((l) => l).where((g) => !blocked.contains(g.id)),
         preferredIds: preferredIds,
         me: me,
         myUid: uid,

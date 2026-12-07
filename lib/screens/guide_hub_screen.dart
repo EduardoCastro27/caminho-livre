@@ -7,10 +7,12 @@ import '../data/queries.dart';
 import '../services/guide_service.dart';
 import '../services/location_service.dart';
 import '../services/meeting_service.dart';
+import '../services/moderation.dart';
 import '../services/nearby_service.dart';
 import '../state/app_state.dart';
 import '../widgets/common.dart';
 import '../widgets/guide_widgets.dart';
+import '../widgets/moderation_widgets.dart';
 import '../widgets/safety_widgets.dart';
 import 'chat_screen.dart';
 import 'follow_person_screen.dart';
@@ -165,110 +167,144 @@ class _RequestsTab extends StatelessWidget {
     final available = guide?.active ?? false;
     return _LinksOf(
       uid: uid,
-      builder: (links) => StreamBuilder<QuerySnapshot<Map<String, dynamic>>>(
-        stream: AppQueries.instance.requestsForMe(uid),
-        builder: (context, snapshot) {
-          if (!snapshot.hasData && !snapshot.hasError) {
-            return const Center(child: CircularProgressIndicator());
-          }
-          final all = GuideRequest.sorted(
-            (snapshot.data?.docs ?? const []).map(GuideRequest.fromDoc),
-          );
-          final active = all.where((r) => r.active).toList();
-          final pending = all.where((r) => r.status == 'pendente').toList();
-          return PageBody(
-            children: [
-              _AvailabilityBanner(guide: guide),
-              const SafetyTipsCard(forGuide: true),
-              const SizedBox(height: 12),
-              if (active.isNotEmpty) ...[
-                const SectionTitle('Acompanhando agora'),
-                for (final r in active)
-                  _RequestCard(
-                    request: r,
-                    link: links[r.requesterId],
-                    serviceRadius: guide?.serviceRadius,
-                    actions: [
-                      if (r.accepted)
-                        FilledButton.icon(
-                          onPressed: () => _start(context, r),
-                          icon: const Icon(Icons.pin_rounded),
-                          label: const Text('Encontrei: digitar código'),
+      builder: (links) => _BlockedOf(
+        uid: uid,
+        builder: (blocked) =>
+            StreamBuilder<QuerySnapshot<Map<String, dynamic>>>(
+              stream: AppQueries.instance.requestsForMe(uid),
+              builder: (context, snapshot) {
+                if (!snapshot.hasData && !snapshot.hasError) {
+                  return const Center(child: CircularProgressIndicator());
+                }
+                final all = GuideRequest.sorted(
+                  (snapshot.data?.docs ?? const []).map(GuideRequest.fromDoc),
+                );
+                final active = all.where((r) => r.active).toList();
+                // Pedidos de quem o guia bloqueou não aparecem.
+                final pending = all
+                    .where(
+                      (r) =>
+                          r.status == 'pendente' &&
+                          !blocked.contains(r.requesterId),
+                    )
+                    .toList();
+                return PageBody(
+                  children: [
+                    ModerationBanner(uid: uid),
+                    _AvailabilityBanner(guide: guide),
+                    const SafetyTipsCard(forGuide: true),
+                    const SizedBox(height: 12),
+                    if (active.isNotEmpty) ...[
+                      const SectionTitle('Acompanhando agora'),
+                      for (final r in active)
+                        _RequestCard(
+                          request: r,
+                          link: links[r.requesterId],
+                          serviceRadius: guide?.serviceRadius,
+                          actions: [
+                            if (r.accepted)
+                              FilledButton.icon(
+                                onPressed: () => _start(context, r),
+                                icon: const Icon(Icons.pin_rounded),
+                                label: const Text('Encontrei: digitar código'),
+                              ),
+                            if (r.inProgress || r.sharingLocation)
+                              FilledButton.icon(
+                                onPressed: () =>
+                                    FollowPersonScreen.open(context, r),
+                                icon: const Icon(Icons.share_location_rounded),
+                                label: const Text('Acompanhar trajeto'),
+                              ),
+                            FilledButton.tonalIcon(
+                              onPressed: () => ChatScreen.open(context, r),
+                              icon: const Icon(Icons.forum_rounded),
+                              label: const Text('Conversar'),
+                            ),
+                            if (r.inProgress && r.requesterPhone.isNotEmpty)
+                              OutlinedButton.icon(
+                                onPressed: () => callPhone(r.requesterPhone),
+                                icon: const Icon(Icons.call_rounded),
+                                label: const Text('Ligar'),
+                              ),
+                            if (r.inProgress)
+                              OutlinedButton(
+                                onPressed: () => _respond(r, 'concluido'),
+                                child: const Text('Concluir'),
+                              ),
+                            OutlinedButton.icon(
+                              style: OutlinedButton.styleFrom(
+                                foregroundColor: Theme.of(context)
+                                    .colorScheme
+                                    .error,
+                              ),
+                              onPressed: () => _end(context, r),
+                              icon: const Icon(Icons.gpp_maybe_rounded),
+                              label: const Text('Encerrar por segurança'),
+                            ),
+                            if (r.inProgress && links[r.requesterId] == null)
+                              ProposeLinkButton(request: r),
+                          ],
                         ),
-                      if (r.inProgress || r.sharingLocation)
-                        FilledButton.icon(
-                          onPressed: () => FollowPersonScreen.open(context, r),
-                          icon: const Icon(Icons.share_location_rounded),
-                          label: const Text('Acompanhar trajeto'),
-                        ),
-                      FilledButton.tonalIcon(
-                        onPressed: () => ChatScreen.open(context, r),
-                        icon: const Icon(Icons.forum_rounded),
-                        label: const Text('Conversar'),
-                      ),
-                      if (r.inProgress && r.requesterPhone.isNotEmpty)
-                        OutlinedButton.icon(
-                          onPressed: () => callPhone(r.requesterPhone),
-                          icon: const Icon(Icons.call_rounded),
-                          label: const Text('Ligar'),
-                        ),
-                      if (r.inProgress)
-                        OutlinedButton(
-                          onPressed: () => _respond(r, 'concluido'),
-                          child: const Text('Concluir'),
-                        ),
-                      OutlinedButton.icon(
-                        style: OutlinedButton.styleFrom(
-                          foregroundColor: Theme.of(context).colorScheme.error,
-                        ),
-                        onPressed: () => _end(context, r),
-                        icon: const Icon(Icons.gpp_maybe_rounded),
-                        label: const Text('Encerrar por segurança'),
-                      ),
-                      if (r.inProgress && links[r.requesterId] == null)
-                        ProposeLinkButton(request: r),
+                      const SizedBox(height: 12),
                     ],
-                  ),
-                const SizedBox(height: 12),
-              ],
-              SectionTitle(
-                'Novos pedidos',
-                subtitle: available
-                    ? 'Aceite ou recuse. Quem pediu é avisado na hora.'
-                    : 'Você está indisponível, mas ainda pode responder.',
-              ),
-              if (pending.isEmpty)
-                const Card(
-                  child: Padding(
-                    padding: EdgeInsets.all(20),
-                    child: Text('Nenhum pedido aguardando resposta.'),
-                  ),
-                ),
-              for (final r in pending)
-                _RequestCard(
-                  request: r,
-                  link: links[r.requesterId],
-                  serviceRadius: guide?.serviceRadius,
-                  actions: [
-                    FilledButton(
-                      onPressed: () => _respond(r, 'aceito'),
-                      child: const Text('Aceitar'),
+                    SectionTitle(
+                      'Novos pedidos',
+                      subtitle: available
+                          ? 'Aceite ou recuse. Quem pediu é avisado na hora.'
+                          : 'Você está indisponível, mas ainda pode responder.',
                     ),
-                    OutlinedButton(
-                      onPressed: () => _respond(r, 'recusado'),
-                      child: const Text('Recusar'),
-                    ),
-                    FilledButton.tonalIcon(
-                      onPressed: () => ChatScreen.open(context, r),
-                      icon: const Icon(Icons.forum_rounded),
-                      label: const Text('Conversar'),
-                    ),
+                    if (pending.isEmpty)
+                      const Card(
+                        child: Padding(
+                          padding: EdgeInsets.all(20),
+                          child: Text('Nenhum pedido aguardando resposta.'),
+                        ),
+                      ),
+                    for (final r in pending)
+                      _RequestCard(
+                        request: r,
+                        link: links[r.requesterId],
+                        serviceRadius: guide?.serviceRadius,
+                        actions: [
+                          FilledButton(
+                            onPressed: () => _respond(r, 'aceito'),
+                            child: const Text('Aceitar'),
+                          ),
+                          OutlinedButton(
+                            onPressed: () => _respond(r, 'recusado'),
+                            child: const Text('Recusar'),
+                          ),
+                          FilledButton.tonalIcon(
+                            onPressed: () => ChatScreen.open(context, r),
+                            icon: const Icon(Icons.forum_rounded),
+                            label: const Text('Conversar'),
+                          ),
+                        ],
+                      ),
                   ],
-                ),
-            ],
-          );
-        },
+                );
+              },
+            ),
       ),
+    );
+  }
+}
+
+/// Pessoas que o guia bloqueou.
+class _BlockedOf extends StatelessWidget {
+  const _BlockedOf({required this.uid, required this.builder});
+
+  final String uid;
+  final Widget Function(Set<String> blocked) builder;
+
+  @override
+  Widget build(BuildContext context) {
+    return StreamBuilder<QuerySnapshot<Map<String, dynamic>>>(
+      stream: Moderation.myBlocks(uid),
+      builder: (context, snap) => builder({
+        for (final d in snap.data?.docs ?? const [])
+          d.data()['blocked'] as String? ?? '',
+      }),
     );
   }
 }
@@ -423,9 +459,21 @@ class _RequestCard extends StatelessWidget {
             child: Column(
               crossAxisAlignment: CrossAxisAlignment.stretch,
               children: [
-                Text(
-                  '${r.requesterName} • ${r.statusLabel}',
-                  style: const TextStyle(fontWeight: FontWeight.w800),
+                Row(
+                  children: [
+                    Expanded(
+                      child: Text(
+                        '${r.requesterName} • ${r.statusLabel}',
+                        style: const TextStyle(fontWeight: FontWeight.w800),
+                      ),
+                    ),
+                    SafetyMenuButton(
+                      targetId: r.requesterId,
+                      targetName: r.requesterName,
+                      where: 'pedido',
+                      requestId: r.id,
+                    ),
+                  ],
                 ),
                 if (link != null) ...[
                   const SizedBox(height: 4),

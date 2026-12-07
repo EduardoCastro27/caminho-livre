@@ -19,6 +19,25 @@ service cloud.firestore {
         && request.auth.token.firebase.sign_in_provider != 'anonymous';
     }
 
+    // Conta suspensa (até `until`) ou banida pela equipe (`moderation/{uid}`).
+    function restricted(uid) {
+      let path = /databases/$(database)/documents/moderation/$(uid);
+      return exists(path)
+        && (get(path).data.status == 'banido'
+          || (get(path).data.status == 'suspenso'
+            && get(path).data.until > request.time));
+    }
+
+    function canAct() {
+      return !restricted(request.auth.uid);
+    }
+
+    // Um dos dois bloqueou o outro (`blocks/{quem bloqueou}_{bloqueado}`).
+    function blockedBetween(a, b) {
+      return exists(/databases/$(database)/documents/blocks/$(a + '_' + b))
+        || exists(/databases/$(database)/documents/blocks/$(b + '_' + a));
+    }
+
     // Registros visíveis no mapa. `publicada` = enviada pela comunidade e já
     // no mapa; `confirmada` = revisada; `resolvida` = problema não existe mais.
     function visibleStatus(data) {
@@ -303,10 +322,13 @@ service cloud.firestore {
       allow create: if registeredUser()
         && request.auth.uid == guideId
         && validGuideProfile(request.resource.data)
+        && (request.resource.data.active == false || canAct())
         && !request.resource.data.keys().hasAny(guideProtectedKeys());
       allow update: if (registeredUser()
           && request.auth.uid == guideId
           && validGuideProfile(request.resource.data)
+          // Conta suspensa ou banida não fica disponível.
+          && (request.resource.data.active == false || canAct())
           && !request.resource.data.diff(resource.data).affectedKeys()
             .hasAny(guideProtectedKeys()))
         // Quem foi acompanhado avalia (ver validGuideRating).
@@ -389,6 +411,8 @@ service cloud.firestore {
           'notes', 'status', 'createdAt', 'approxDistance', 'publicPlace'
         ])
         && request.resource.data.get('publicPlace', true) is bool
+        && canAct()
+        && !blockedBetween(request.auth.uid, request.resource.data.guideId)
         // Só a distância aproximada; a posição vai depois do aceite.
         && request.resource.data.get('approxDistance', 0) is number
         && request.resource.data.get('approxDistance', 0) >= 0;
@@ -398,6 +422,7 @@ service cloud.firestore {
           (isGuide()
             && resource.data.status == 'pendente'
             && request.resource.data.status in ['aceito', 'recusado']
+            && (request.resource.data.status == 'recusado' || canAct())
             && changedOnly(['status', 'updatedAt']))
           // O guia registra uma tentativa de código (no máximo 5).
           || (isGuide()
@@ -500,6 +525,8 @@ service cloud.firestore {
       match /messages/{messageId} {
         allow read: if admin() || isParty();
         allow create: if isParty()
+          && canAct()
+          && !blockedBetween(parent().requesterId, parent().guideId)
           && parent().status in ['pendente', 'aceito', 'em_andamento']
           && request.resource.data.keys().hasOnly(['from', 'text', 'at', 'flags'])
           && request.resource.data.from == request.auth.uid
@@ -511,6 +538,66 @@ service cloud.firestore {
           && request.resource.data.get('flags', []).size() <= 5;
         allow delete: if admin() || isParty();
       }
+    }
+
+    // Denúncias: quem denuncia vê as suas; só a equipe vê todas e decide.
+    // Quando citam um pedido, os dois precisam ser as partes dele.
+    match /reports/{reportId} {
+      allow read: if admin()
+        || (registeredUser() && resource.data.reporterId == request.auth.uid);
+      allow create: if registeredUser()
+        && request.resource.data.reporterId == request.auth.uid
+        && request.resource.data.targetId is string
+        && request.resource.data.targetId.size() > 0
+        && request.resource.data.targetId != request.auth.uid
+        && request.resource.data.keys().hasOnly([
+          'reporterId', 'targetId', 'targetName', 'reason', 'details',
+          'requestId', 'where', 'status', 'createdAt'
+        ])
+        && shortText(request.resource.data.targetName, 80)
+        && shortText(request.resource.data.reason, 100)
+        && shortText(request.resource.data.get('details', ''), 1000)
+        && request.resource.data.where in ['pedido', 'chat', 'historico', 'perfil']
+        && request.resource.data.status == 'aberta'
+        && request.resource.data.createdAt == request.time
+        && (!('requestId' in request.resource.data)
+          || [get(/databases/$(database)/documents/guideRequests/$(request.resource.data.requestId)).data.requesterId,
+              get(/databases/$(database)/documents/guideRequests/$(request.resource.data.requestId)).data.guideId]
+            .toSet() == [request.auth.uid, request.resource.data.targetId].toSet());
+      allow update: if admin()
+        && request.resource.data.diff(resource.data).affectedKeys()
+          .hasOnly(['status', 'resolvedAt'])
+        && request.resource.data.status in ['arquivada', 'advertencia', 'suspenso', 'banido'];
+      allow delete: if admin()
+        || (registeredUser() && resource.data.reporterId == request.auth.uid);
+    }
+
+    // Bloqueios: só quem bloqueou vê; as regras usam para barrar pedidos e
+    // mensagens entre os dois.
+    match /blocks/{blockId} {
+      allow read: if registeredUser() && resource.data.blocker == request.auth.uid;
+      allow create, update: if registeredUser()
+        && request.resource.data.blocker == request.auth.uid
+        && request.resource.data.blocked is string
+        && request.resource.data.blocked != request.auth.uid
+        && blockId == request.auth.uid + '_' + request.resource.data.blocked
+        && request.resource.data.keys().hasOnly(['blocker', 'blocked', 'blockedName', 'createdAt'])
+        && shortText(request.resource.data.blockedName, 80)
+        && request.resource.data.createdAt == request.time;
+      allow delete: if admin()
+        || (registeredUser() && resource.data.blocker == request.auth.uid);
+    }
+
+    // Medidas da equipe em degraus: advertência, suspensão com prazo e
+    // banimento. A própria pessoa vê a sua.
+    match /moderation/{uid} {
+      allow read: if admin() || (registeredUser() && request.auth.uid == uid);
+      allow create, update: if admin()
+        && request.resource.data.keys().hasOnly(['status', 'reason', 'until', 'updatedAt'])
+        && request.resource.data.status in ['advertencia', 'suspenso', 'banido']
+        && (request.resource.data.status != 'suspenso'
+          || request.resource.data.until is timestamp);
+      allow delete: if admin();
     }
 
     // Link do trajeto para os contatos de confiança: quem tem o token (longo

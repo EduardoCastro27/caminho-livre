@@ -5,6 +5,7 @@ import '../services/guide_service.dart';
 import '../services/safety.dart';
 import '../state/app_state.dart';
 import '../widgets/common.dart';
+import '../widgets/moderation_widgets.dart';
 
 /// Mensagem do chat de um pedido (`guideRequests/{id}/messages`).
 class ChatMessage {
@@ -155,7 +156,17 @@ class _ChatScreenState extends State<ChatScreen> {
     return Scaffold(
       appBar: AppBar(
         title: Text('Conversa com $_other'),
-        actions: const [ContrastButton()],
+        actions: [
+          const ContrastButton(),
+          SafetyMenuButton(
+            targetId: _isGuide
+                ? widget.request.requesterId
+                : widget.request.guideId,
+            targetName: _other,
+            where: 'chat',
+            requestId: widget.request.id,
+          ),
+        ],
       ),
       body: StreamBuilder<DocumentSnapshot<Map<String, dynamic>>>(
         stream: _doc,

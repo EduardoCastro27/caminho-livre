@@ -78,6 +78,11 @@ class PrivacyPolicyScreen extends StatelessWidget {
                 'quem tiver o link vê seu nome, o nome do guia, o destino e sua '
                 'posição até o fim do acompanhamento; depois disso a posição é '
                 'apagada do link.\n'
+                '• Denúncias e bloqueios: a denúncia vai para a equipe, com o '
+                'pedido e a conversa citados; a pessoa denunciada não sabe '
+                'quem denunciou. Bloqueios são vistos só por quem bloqueou. '
+                'Se a equipe aplicar uma advertência, suspensão ou '
+                'banimento, você vê a medida e o motivo no app.\n'
                 '• Contatos de emergência e destinos recentes ficam só no '
                 'aparelho.',
           ),
@@ -87,7 +92,9 @@ class PrivacyPolicyScreen extends StatelessWidget {
                 'para os dados de saúde).\n'
                 '• Publicar o mapa colaborativo de acessibilidade.\n'
                 '• Conectar quem pede acompanhamento com guias voluntários.\n'
-                '• Moderar conteúdo e evitar abuso, como envio em massa.',
+                '• Moderar conteúdo e evitar abuso, como envio em massa.\n'
+                '• Proteger quem usa os acompanhamentos: analisar denúncias e '
+                'aplicar medidas da equipe.',
           ),
           const _Section(
             'Com quem compartilhamos',

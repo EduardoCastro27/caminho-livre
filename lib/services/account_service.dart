@@ -87,6 +87,9 @@ class AccountService {
       _mine('guideLinks', 'guideId', uid),
       _mine('guideLinks', 'personId', uid),
       _mine('liveShares', 'ownerId', uid),
+      _mine('reports', 'reporterId', uid),
+      _mine('blocks', 'blocker', uid),
+      _db.collection('moderation').doc(uid).get(),
     ]);
     final requests = [
       ...results[4] as List<QueryDocumentSnapshot<Map<String, dynamic>>>,
@@ -123,6 +126,9 @@ class AccountService {
       'meusGuiasDePreferencia': docs(results[7]),
       'linksDoTrajeto': docs(results[8]),
       'mensagensDosPedidos': messages,
+      'denunciasQueFiz': docs(results[9]),
+      'pessoasBloqueadas': docs(results[10]),
+      'medidaDaEquipe': data(results[11]),
       'observacao':
           'Contatos de emergência, destinos recentes e, sem o seu '
           'consentimento, as informações de saúde ficam só no aparelho.',
@@ -185,9 +191,15 @@ class AccountService {
         refs.add(d.reference);
       }
     }
-    refs.addAll(
-      (await _mine('liveShares', 'ownerId', uid)).map((d) => d.reference),
-    );
+    for (final (collection, field) in [
+      ('liveShares', 'ownerId'),
+      ('reports', 'reporterId'),
+      ('blocks', 'blocker'),
+    ]) {
+      refs.addAll(
+        (await _mine(collection, field, uid)).map((d) => d.reference),
+      );
+    }
     for (final field in ['guideId', 'personId']) {
       refs.addAll(
         (await _mine('guideLinks', field, uid)).map((d) => d.reference),

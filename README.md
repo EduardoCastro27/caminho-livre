@@ -262,3 +262,20 @@ servidor ou de empresa parceira está em "Limites" no fim desta seção.
   lugar (25 m) durante o acompanhamento, o app pergunta "Está tudo bem?". Sem
   resposta em 1 minuto, abre o SOS e põe o link do trajeto em alerta.
 - **Dicas de segurança** nos dois lados (`SafetyTips`).
+
+### Denúncia, bloqueio e moderação
+
+- **Denunciar** (`reports`): no menu ⋮ do pedido, do histórico e do chat.
+  Motivo, descrição (pode ditar) e a opção de bloquear junto. Se cita um
+  pedido, as regras exigem que as duas pessoas sejam as partes dele.
+- **Bloquear** (`blocks/{quem}_{bloqueado}`): o guia some da lista de quem
+  bloqueou, os pedidos de quem o guia bloqueou não aparecem, e as regras
+  barram novos pedidos e mensagens entre os dois. Desbloquear em Perfil >
+  Pessoas bloqueadas.
+- **Medidas em degraus** (`moderation/{uid}`, só a equipe grava):
+  advertência, suspensão de 7 dias e banimento. Suspensos e banidos não pedem
+  ajuda, não aceitam pedidos, não enviam mensagens e não ficam disponíveis
+  como guia. A pessoa vê a medida e o motivo no app.
+- **Portal**: "Denúncias" lista as abertas com a conversa do pedido e as
+  medidas; "Contas com sinais de alerta" soma denúncias, cancelamentos e
+  acompanhamentos encerrados pela outra parte.

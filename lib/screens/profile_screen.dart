@@ -12,6 +12,8 @@ import '../state/app_state.dart';
 import '../widgets/common.dart';
 import '../widgets/contribution.dart';
 import '../widgets/guide_widgets.dart';
+import '../widgets/moderation_widgets.dart';
+import '../widgets/safety_widgets.dart';
 import 'emergency_contacts_screen.dart';
 import 'login_screen.dart';
 import 'privacy_policy_screen.dart';
@@ -274,6 +276,38 @@ class ProfileScreen extends StatelessWidget {
                       value: state.sosBubbleEnabled,
                       onChanged: state.setSosBubbleEnabled,
                     ),
+                    const Divider(height: 1),
+                    ListTile(
+                      minTileHeight: 64,
+                      leading: const Icon(Icons.shield_rounded),
+                      title: const Text('Dicas de segurança'),
+                      subtitle: const Text(
+                        'Encontro, golpes e o que fazer em perigo.',
+                      ),
+                      trailing: const Icon(Icons.chevron_right_rounded),
+                      onTap: () => showDialog<void>(
+                        context: context,
+                        builder: (context) => Dialog(
+                          child: SingleChildScrollView(
+                            padding: const EdgeInsets.all(8),
+                            child: SafetyTipsCard(
+                              forGuide: state.isGuideMode,
+                              expanded: true,
+                            ),
+                          ),
+                        ),
+                      ),
+                    ),
+                    if (state.isRegistered) ...[
+                      const Divider(height: 1),
+                      ListTile(
+                        minTileHeight: 64,
+                        leading: const Icon(Icons.block_rounded),
+                        title: const Text('Pessoas bloqueadas'),
+                        trailing: const Icon(Icons.chevron_right_rounded),
+                        onTap: () => BlockedScreen.open(context),
+                      ),
+                    ],
                     const Divider(height: 1),
                     const ListTile(
                       minTileHeight: 64,

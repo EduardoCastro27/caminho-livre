@@ -11,6 +11,7 @@ import '../services/meeting_service.dart';
 import '../state/app_state.dart';
 import '../widgets/common.dart';
 import '../widgets/guide_widgets.dart';
+import '../widgets/moderation_widgets.dart';
 import '../widgets/safety_widgets.dart';
 import 'chat_screen.dart';
 
@@ -215,6 +216,7 @@ class _GuidesListState extends State<_GuidesList> {
           onRefresh: () => finder.refresh(_uid),
           child: PageBody(
             children: [
+              ModerationBanner(uid: _uid),
               _LinkInvites(uid: _uid),
               Row(
                 children: [
@@ -379,6 +381,7 @@ class _RequestTabState extends State<_RequestTab> {
           key: _formKey,
           child: PageBody(
             children: [
+              ModerationBanner(uid: uid),
               _OpenRequests(uid: uid),
               const SafetyTipsCard(),
               const SizedBox(height: 12),
@@ -620,6 +623,12 @@ class _OpenRequestCardState extends State<_OpenRequestCard> {
                         style: const TextStyle(fontWeight: FontWeight.w800),
                       ),
                     ),
+                    SafetyMenuButton(
+                      targetId: r.guideId,
+                      targetName: r.guideName,
+                      where: 'pedido',
+                      requestId: r.id,
+                    ),
                   ],
                 ),
                 const SizedBox(height: 6),
@@ -794,9 +803,23 @@ class _HistoryTab extends StatelessWidget {
                   child: Column(
                     crossAxisAlignment: CrossAxisAlignment.stretch,
                     children: [
-                      Text(
-                        '${r.guideName} • ${r.statusLabel}',
-                        style: const TextStyle(fontWeight: FontWeight.w800),
+                      Row(
+                        children: [
+                          Expanded(
+                            child: Text(
+                              '${r.guideName} • ${r.statusLabel}',
+                              style: const TextStyle(
+                                fontWeight: FontWeight.w800,
+                              ),
+                            ),
+                          ),
+                          SafetyMenuButton(
+                            targetId: r.guideId,
+                            targetName: r.guideName,
+                            where: 'historico',
+                            requestId: r.id,
+                          ),
+                        ],
                       ),
                       const SizedBox(height: 4),
                       RequestRoute(r),
