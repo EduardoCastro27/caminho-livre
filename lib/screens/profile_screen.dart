@@ -11,6 +11,7 @@ import '../services/feedback_service.dart';
 import '../state/app_state.dart';
 import '../widgets/common.dart';
 import '../widgets/contribution.dart';
+import '../widgets/email_check.dart';
 import '../widgets/guide_widgets.dart';
 import '../widgets/moderation_widgets.dart';
 import '../widgets/safety_widgets.dart';
@@ -299,6 +300,8 @@ class ProfileScreen extends StatelessWidget {
                       ),
                     ),
                     if (state.isRegistered) ...[
+                      const Divider(height: 1),
+                      const EmailCheckTile(),
                       const Divider(height: 1),
                       ListTile(
                         minTileHeight: 64,

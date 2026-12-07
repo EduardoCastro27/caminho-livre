@@ -16,6 +16,7 @@ import '../widgets/moderation_widgets.dart';
 import '../widgets/safety_widgets.dart';
 import 'chat_screen.dart';
 import 'follow_person_screen.dart';
+import 'verification_screen.dart';
 
 /// Área do guia: pedidos recebidos, disponibilidade e região, e histórico
 /// com as avaliações recebidas.
@@ -408,6 +409,9 @@ class _AvailabilityBanner extends StatelessWidget {
           subtitle: Text(
             guide == null
                 ? 'Preencha sua região e horários para receber pedidos.'
+                : !guide!.verified
+                ? 'Verifique sua identidade para aparecer para quem pede '
+                      'ajuda.'
                 : !on
                 ? 'Seu perfil não aparece para quem pede ajuda.'
                 : guide!.base == null
@@ -668,8 +672,11 @@ class _AvailabilityTabState extends State<_AvailabilityTab> {
   @override
   Widget build(BuildContext context) {
     final active = widget.guide?.active ?? false;
+    final verified = widget.guide?.verified ?? false;
     return PageBody(
       children: [
+        VerificationCard(guide: widget.guide),
+        const SizedBox(height: 12),
         Card(
           child: SwitchListTile(
             secondary: const Icon(Icons.volunteer_activism_rounded),
@@ -680,10 +687,15 @@ class _AvailabilityTabState extends State<_AvailabilityTab> {
             subtitle: Text(
               active
                   ? 'Seu perfil aparece para quem pede ajuda.'
-                  : 'Ligue quando puder receber pedidos.',
+                  : verified
+                  ? 'Ligue quando puder receber pedidos.'
+                  : 'Disponível depois da verificação de identidade.',
             ),
             value: active,
-            onChanged: _saving ? null : (v) => _save(active: v),
+            // Sem o selo, só dá para desligar.
+            onChanged: _saving || (!verified && !active)
+                ? null
+                : (v) => _save(active: v),
           ),
         ),
         const SizedBox(height: 16),
@@ -819,10 +831,13 @@ class _AvailabilityTabState extends State<_AvailabilityTab> {
         FilledButton.icon(
           onPressed: _saving
               ? null
-              : () => _save(active: active || widget.guide == null),
+              : () =>
+                    _save(active: active || (widget.guide == null && verified)),
           icon: const Icon(Icons.save_rounded),
           label: Text(
-            widget.guide == null ? 'Salvar e ficar disponível' : 'Salvar',
+            widget.guide == null && verified
+                ? 'Salvar e ficar disponível'
+                : 'Salvar',
           ),
         ),
       ],

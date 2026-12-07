@@ -279,3 +279,17 @@ servidor ou de empresa parceira está em "Limites" no fim desta seção.
 - **Portal**: "Denúncias" lista as abertas com a conversa do pedido e as
   medidas; "Contas com sinais de alerta" soma denúncias, cancelamentos e
   acompanhamentos encerrados pela outra parte.
+
+### Verificação de identidade
+
+- **Guias**: em Atendimentos > Disponibilidade, o guia envia a foto de um
+  documento e uma selfie (`verifications/{uid}` e `images/{documento,selfie}`,
+  até 750 KB cada, no próprio Firestore). Só a equipe vê as fotos.
+- **Revisão manual** no portal ("Verificação de identidade"): a equipe compara
+  rosto e nome e aprova ou recusa com motivo. A decisão dá ou tira o selo
+  (`guides.verified`) e apaga as fotos na mesma gravação.
+- **Sem selo, sem atendimento**: o perfil de guia nasce indisponível, as regras
+  só deixam ficar disponível com `verified` e a busca de guias ignora quem não
+  tem o selo. Guias antigos sem selo somem da busca até serem verificados.
+- **Quem pede ajuda**: confirma o e-mail em Perfil > Segurança e conta (link
+  gratuito do Firebase).

@@ -48,6 +48,11 @@ void main() {
   testWidgets('política de privacidade abre sem erro', (tester) async {
     _tall(tester);
     await tester.pumpWidget(_app(const PrivacyPolicyScreen()));
+    await tester.scrollUntilVisible(
+      find.text('Seus direitos'),
+      300,
+      scrollable: find.byType(Scrollable).first,
+    );
     expect(find.text('Seus direitos'), findsOneWidget);
     expect(find.textContaining('Perfil > Seus dados'), findsWidgets);
   });

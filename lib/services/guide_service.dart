@@ -81,7 +81,10 @@ List<GuideMatch> rankGuides({
   final nearby = <GuideMatch>[];
   final seen = <String>{};
   for (final g in guides) {
-    if (!g.active || g.id == myUid || !seen.add(g.id)) continue;
+    // Só guias com identidade conferida pela equipe.
+    if (!g.active || !g.verified || g.id == myUid || !seen.add(g.id)) {
+      continue;
+    }
     final d = me != null && g.base != null ? Geo.meters(me, g.base!) : null;
     if (preferredIds.contains(g.id)) {
       preferred.add(GuideMatch(g, distance: d, preferred: true));

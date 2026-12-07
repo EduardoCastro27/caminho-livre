@@ -13,9 +13,11 @@ GuideInfo guide(
   LatLng? base,
   int radius = 1000,
   bool active = true,
+  bool verified = true,
 }) => GuideInfo.fromMap(id, {
   'name': id,
   'active': active,
+  'verified': verified,
   'serviceRadius': radius,
   if (base != null) 'base': GeoPoint(base.latitude, base.longitude),
 });
@@ -53,6 +55,7 @@ void main() {
           guide('fora', base: north(me, 1500)),
           guide('sem-ponto'),
           guide('inativo', base: north(me, 100), active: false),
+          guide('sem-selo', base: north(me, 150), verified: false),
         ],
         preferredIds: const {},
         me: me,

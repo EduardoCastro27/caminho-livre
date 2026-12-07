@@ -322,13 +322,15 @@ service cloud.firestore {
       allow create: if registeredUser()
         && request.auth.uid == guideId
         && validGuideProfile(request.resource.data)
-        && (request.resource.data.active == false || canAct())
+        // Começa indisponível: só fica disponível depois da verificação.
+        && request.resource.data.active == false
         && !request.resource.data.keys().hasAny(guideProtectedKeys());
       allow update: if (registeredUser()
           && request.auth.uid == guideId
           && validGuideProfile(request.resource.data)
-          // Conta suspensa ou banida não fica disponível.
-          && (request.resource.data.active == false || canAct())
+          // Só fica disponível com o selo da equipe e sem suspensão.
+          && (request.resource.data.active == false
+            || (canAct() && resource.data.get('verified', false) == true))
           && !request.resource.data.diff(resource.data).affectedKeys()
             .hasAny(guideProtectedKeys()))
         // Quem foi acompanhado avalia (ver validGuideRating).
@@ -586,6 +588,44 @@ service cloud.firestore {
         && request.resource.data.createdAt == request.time;
       allow delete: if admin()
         || (registeredUser() && resource.data.blocker == request.auth.uid);
+    }
+
+    // Verificação de identidade do guia: documento e selfie que só a equipe
+    // vê. A equipe aprova ou recusa e apaga as fotos.
+    match /verifications/{uid} {
+      function validSubmission() {
+        return registeredUser()
+          && request.auth.uid == uid
+          && request.resource.data.keys().hasOnly(['name', 'status', 'submittedAt'])
+          && shortText(request.resource.data.name, 80)
+          && request.resource.data.status == 'enviado'
+          && request.resource.data.submittedAt == request.time
+          && existsAfter(/databases/$(database)/documents/verifications/$(uid)/images/documento)
+          && existsAfter(/databases/$(database)/documents/verifications/$(uid)/images/selfie);
+      }
+
+      allow read: if admin() || (registeredUser() && request.auth.uid == uid);
+      allow create: if validSubmission();
+      // Depois de aprovado, não se reenvia.
+      allow update: if (validSubmission() && resource.data.status != 'aprovado')
+        || (admin()
+          && request.resource.data.diff(resource.data).affectedKeys()
+            .hasOnly(['status', 'note', 'reviewedAt'])
+          && request.resource.data.status in ['aprovado', 'recusado']
+          && shortText(request.resource.data.get('note', ''), 200));
+      allow delete: if admin() || (registeredUser() && request.auth.uid == uid);
+
+      match /images/{kind} {
+        allow read: if admin();
+        allow create, update: if registeredUser()
+          && request.auth.uid == uid
+          && kind in ['documento', 'selfie']
+          && request.resource.data.keys().hasOnly(['image', 'createdAt'])
+          && request.resource.data.image is bytes
+          && request.resource.data.image.size() <= 750000
+          && request.resource.data.createdAt == request.time;
+        allow delete: if admin() || (registeredUser() && request.auth.uid == uid);
+      }
     }
 
     // Medidas da equipe em degraus: advertência, suspensão com prazo e
