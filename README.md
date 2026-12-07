@@ -293,3 +293,30 @@ servidor ou de empresa parceira está em "Limites" no fim desta seção.
   tem o selo. Guias antigos sem selo somem da busca até serem verificados.
 - **Quem pede ajuda**: confirma o e-mail em Perfil > Segurança e conta (link
   gratuito do Firebase).
+
+### Avaliação mútua e confiança
+
+- **O guia avalia quem acompanhou**: no histórico, uma vez por pedido
+  concluído (`guideRating`). A nota entra no resumo `people/{uid}` na mesma
+  gravação, conferida pelas regras. Outros guias veem a média, a quantidade e
+  se o e-mail está confirmado (`emailVerified` só vale se bater com o login).
+- **Guia confiável**: selo para guia verificado com 5 avaliações ou mais e
+  média de 4,5 ou mais.
+- **Guia novo** (menos de 3 avaliações): só aceita encontros em lugar público
+  (conferido pelas regras) e uma pessoa por vez (conferido no app).
+- **Termos de uso** em Perfil (rascunho; precisa de revisão jurídica).
+
+### Limites (plano gratuito, sem servidor)
+
+Ficam para quando houver servidor (plano Blaze), empresa parceira ou
+orientação jurídica:
+
+- Comparação automática de rosto com o documento e prova de vida.
+- Verificação de telefone por SMS.
+- Aviso automático aos contatos sem a pessoa tocar em nada (hoje o app abre o
+  SMS ou o WhatsApp com a mensagem pronta).
+- Alerta de desvio de rota (o app só percebe quando a pessoa fica parada).
+- Consulta de antecedentes criminais.
+- Impedir novo cadastro de quem foi banido usando documento ou telefone.
+- Limite de acompanhamentos simultâneos nas regras (hoje só no app).
+- Revisão jurídica dos termos de uso e da política de privacidade.

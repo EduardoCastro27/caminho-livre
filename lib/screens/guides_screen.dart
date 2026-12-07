@@ -319,7 +319,10 @@ class _RequestTabState extends State<_RequestTab> {
     }
     _guideId = GuidesScreen.preselected.value;
     GuidesScreen.preselected.addListener(_onPreselect);
-    GuideFinder.instance.refreshIfStale(AppState.instance.user!.uid);
+    final user = AppState.instance.user!;
+    GuideFinder.instance.refreshIfStale(user.uid);
+    // O guia vê no pedido se o e-mail de quem pede está confirmado.
+    People.syncEmail(user.uid, user.emailVerified).catchError((_) {});
   }
 
   void _onPreselect() =>

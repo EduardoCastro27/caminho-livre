@@ -19,6 +19,7 @@ import 'emergency_contacts_screen.dart';
 import 'login_screen.dart';
 import 'privacy_policy_screen.dart';
 import 'register_profile_screen.dart';
+import 'terms_screen.dart';
 
 /// Perfil, preferências de feedback assistivo, aparência e segurança.
 class ProfileScreen extends StatelessWidget {
@@ -349,6 +350,14 @@ class ProfileScreen extends StatelessWidget {
                       title: const Text('Política de privacidade'),
                       trailing: const Icon(Icons.chevron_right_rounded),
                       onTap: () => PrivacyPolicyScreen.open(context),
+                    ),
+                    const Divider(height: 1),
+                    ListTile(
+                      minTileHeight: 64,
+                      leading: const Icon(Icons.gavel_rounded),
+                      title: const Text('Termos de uso'),
+                      trailing: const Icon(Icons.chevron_right_rounded),
+                      onTap: () => TermsScreen.open(context),
                     ),
                     if (state.isRegistered) ...[
                       const Divider(height: 1),

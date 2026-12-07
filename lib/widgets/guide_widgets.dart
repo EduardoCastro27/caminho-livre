@@ -105,6 +105,42 @@ class RatingStars extends StatelessWidget {
 }
 
 /// Selo "Verificado pela equipe".
+/// Guia verificado com muitas avaliações boas.
+class TrustedBadge extends StatelessWidget {
+  const TrustedBadge({super.key});
+
+  @override
+  Widget build(BuildContext context) {
+    final scheme = Theme.of(context).colorScheme;
+    return Container(
+      padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 3),
+      decoration: BoxDecoration(
+        color: scheme.tertiaryContainer,
+        borderRadius: BorderRadius.circular(20),
+      ),
+      child: Row(
+        mainAxisSize: MainAxisSize.min,
+        children: [
+          Icon(
+            Icons.workspace_premium_rounded,
+            size: 16,
+            color: scheme.onTertiaryContainer,
+          ),
+          const SizedBox(width: 4),
+          Text(
+            'Guia confiável',
+            style: TextStyle(
+              fontSize: 13,
+              fontWeight: FontWeight.w700,
+              color: scheme.onTertiaryContainer,
+            ),
+          ),
+        ],
+      ),
+    );
+  }
+}
+
 class VerifiedBadge extends StatelessWidget {
   const VerifiedBadge({super.key});
 
@@ -223,6 +259,7 @@ class GuideProfileCard extends StatelessWidget {
                           children: [
                             if (preferred) const PreferredBadge(),
                             if (guide.verified) const VerifiedBadge(),
+                            if (guide.trusted) const TrustedBadge(),
                           ],
                         ),
                       ],
@@ -321,16 +358,22 @@ Future<void> callPhone(String phone) => launchUrl(
 );
 
 /// Pergunta a nota (1 a 5) e um comentário opcional.
-Future<(int, String)?> askRating(BuildContext context, String guideName) =>
-    showDialog<(int, String)>(
-      context: context,
-      builder: (_) => _RatingDialog(guideName: guideName),
-    );
+Future<(int, String)?> askRating(
+  BuildContext context,
+  String guideName, {
+  bool aboutPerson = false,
+}) => showDialog<(int, String)>(
+  context: context,
+  builder: (_) => _RatingDialog(guideName: guideName, aboutPerson: aboutPerson),
+);
 
 class _RatingDialog extends StatefulWidget {
-  const _RatingDialog({required this.guideName});
+  const _RatingDialog({required this.guideName, this.aboutPerson = false});
 
   final String guideName;
+
+  /// O guia avalia quem acompanhou (a nota aparece só para outros guias).
+  final bool aboutPerson;
 
   @override
   State<_RatingDialog> createState() => _RatingDialogState();
@@ -358,9 +401,13 @@ class _RatingDialogState extends State<_RatingDialog> {
           mainAxisSize: MainAxisSize.min,
           crossAxisAlignment: CrossAxisAlignment.stretch,
           children: [
-            const Text(
-              'Sua avaliação aparece no perfil do guia e ajuda outras pessoas '
-              'a pedir ajuda com segurança.',
+            Text(
+              widget.aboutPerson
+                  ? 'Sua avaliação entra no resumo que outros guias veem '
+                        'antes de aceitar um pedido. Pontualidade e respeito '
+                        'contam mais que tudo.'
+                  : 'Sua avaliação aparece no perfil do guia e ajuda outras '
+                        'pessoas a pedir ajuda com segurança.',
             ),
             const SizedBox(height: 12),
             Wrap(

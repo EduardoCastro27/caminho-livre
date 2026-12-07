@@ -1,6 +1,7 @@
 import 'package:firebase_auth/firebase_auth.dart';
 import 'package:flutter/material.dart';
 
+import '../services/guide_service.dart';
 import '../state/app_state.dart';
 
 /// Confirmação do e-mail da conta (gratuita, pelo próprio Firebase). Os
@@ -47,6 +48,7 @@ class _EmailCheckTileState extends State<EmailCheckTile> {
       // Renova o token para as regras verem `email_verified`.
       await _user?.getIdToken(true);
       final ok = FirebaseAuth.instance.currentUser?.emailVerified ?? false;
+      if (ok) await People.syncEmail(_user!.uid, true);
       state.announce(
         ok
             ? 'E-mail confirmado. Obrigado!'

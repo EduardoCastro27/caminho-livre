@@ -425,6 +425,10 @@ service cloud.firestore {
             && resource.data.status == 'pendente'
             && request.resource.data.status in ['aceito', 'recusado']
             && (request.resource.data.status == 'recusado' || canAct())
+            // Guia novo (menos de 3 avaliações) só aceita lugar público.
+            && (request.resource.data.status == 'recusado'
+              || resource.data.get('publicPlace', true) == true
+              || get(/databases/$(database)/documents/guides/$(request.auth.uid)).data.get('ratingCount', 0) >= 3)
             && changedOnly(['status', 'updatedAt']))
           // O guia registra uma tentativa de código (no máximo 5).
           || (isGuide()
@@ -479,6 +483,19 @@ service cloud.firestore {
             && (!('requesterLocation' in request.resource.data)
               || (request.resource.data.requesterLocation is latlng
                 && request.resource.data.locationAt == request.time)))
+          // O guia avalia quem acompanhou, uma vez, depois de concluído. A nota
+          // entra no resumo da pessoa (`people`) na mesma gravação.
+          || (isGuide()
+            && resource.data.status == 'concluido'
+            && !('guideRating' in resource.data)
+            && changedOnly(['guideRating', 'guideRatingComment', 'guideRatedAt'])
+            && request.resource.data.guideRating is int
+            && request.resource.data.guideRating >= 1
+            && request.resource.data.guideRating <= 5
+            && shortText(request.resource.data.get('guideRatingComment', ''), 300)
+            && request.resource.data.guideRatedAt == request.time
+            && getAfter(/databases/$(database)/documents/people/$(resource.data.requesterId))
+              .data.get('lastRatedRequest', '') == requestId)
           // Quem pediu avalia o guia uma vez, depois de concluído.
           || (isRequester()
             && resource.data.status == 'concluido'
@@ -540,6 +557,41 @@ service cloud.firestore {
           && request.resource.data.get('flags', []).size() <= 5;
         allow delete: if admin() || isParty();
       }
+    }
+
+    // Resumo de quem pede ajuda, visto pelos guias: notas dadas por guias e
+    // e-mail confirmado (conferido pelo login, não pelo que o app diz).
+    function validPersonRating(personId, prevCount, prevSum) {
+      let reqId = request.resource.data.lastRatedRequest;
+      let path = /databases/$(database)/documents/guideRequests/$(reqId);
+      let before = get(path).data;
+      return reqId is string
+        && before.guideId == request.auth.uid
+        && before.requesterId == personId
+        && before.status == 'concluido'
+        && !('guideRating' in before)
+        && request.resource.data.ratingCount == prevCount + 1
+        && request.resource.data.ratingSum == prevSum + getAfter(path).data.guideRating;
+    }
+
+    match /people/{personId} {
+      allow read: if registeredUser();
+      allow create: if registeredUser()
+        && ((request.auth.uid == personId
+            && request.resource.data.keys().hasOnly(['emailVerified'])
+            && request.resource.data.emailVerified == (request.auth.token.email_verified == true))
+          || (request.auth.uid != personId
+            && request.resource.data.keys().hasOnly(['ratingSum', 'ratingCount', 'lastRatedRequest'])
+            && validPersonRating(personId, 0, 0)));
+      allow update: if registeredUser()
+        && ((request.auth.uid == personId
+            && changedOnly(['emailVerified'])
+            && request.resource.data.emailVerified == (request.auth.token.email_verified == true))
+          || (request.auth.uid != personId
+            && changedOnly(['ratingSum', 'ratingCount', 'lastRatedRequest'])
+            && validPersonRating(personId,
+              resource.data.get('ratingCount', 0), resource.data.get('ratingSum', 0))));
+      allow delete: if admin() || (registeredUser() && request.auth.uid == personId);
     }
 
     // Denúncias: quem denuncia vê as suas; só a equipe vê todas e decide.

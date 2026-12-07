@@ -110,6 +110,21 @@ class _RequestsTab extends StatelessWidget {
     }
   }
 
+  /// Guia novo (menos de 3 avaliações): só encontros em lugar público e uma
+  /// pessoa por vez. Devolve o motivo quando não pode aceitar.
+  static String? _newGuideLimit(GuideInfo? guide, GuideRequest r, int active) {
+    if (guide != null && !guide.isNew) return null;
+    if (r.publicPlace == false) {
+      return 'Guias novos só aceitam encontros em lugar público. Combine '
+          'pelo chat um local público e peça um novo pedido.';
+    }
+    if (active > 0) {
+      return 'Guias novos acompanham uma pessoa por vez. Conclua o '
+          'acompanhamento atual antes de aceitar outro.';
+    }
+    return null;
+  }
+
   /// Confere o código que a pessoa disse e inicia o acompanhamento.
   Future<void> _start(BuildContext context, GuideRequest r) async {
     final state = AppState.instance;
@@ -268,7 +283,10 @@ class _RequestsTab extends StatelessWidget {
                         serviceRadius: guide?.serviceRadius,
                         actions: [
                           FilledButton(
-                            onPressed: () => _respond(r, 'aceito'),
+                            onPressed:
+                                _newGuideLimit(guide, r, active.length) == null
+                                ? () => _respond(r, 'aceito')
+                                : null,
                             child: const Text('Aceitar'),
                           ),
                           OutlinedButton(
@@ -280,6 +298,14 @@ class _RequestsTab extends StatelessWidget {
                             icon: const Icon(Icons.forum_rounded),
                             label: const Text('Conversar'),
                           ),
+                          if (_newGuideLimit(guide, r, active.length)
+                              case final why?)
+                            Text(
+                              why,
+                              style: const TextStyle(
+                                fontWeight: FontWeight.w700,
+                              ),
+                            ),
                         ],
                       ),
                   ],
@@ -287,6 +313,46 @@ class _RequestsTab extends StatelessWidget {
               },
             ),
       ),
+    );
+  }
+}
+
+/// Resumo de quem pediu: nota dada por outros guias e e-mail confirmado.
+class _PersonLine extends StatefulWidget {
+  const _PersonLine({required this.uid});
+
+  final String uid;
+
+  @override
+  State<_PersonLine> createState() => _PersonLineState();
+}
+
+class _PersonLineState extends State<_PersonLine> {
+  late final _summary = People.summary(widget.uid);
+
+  @override
+  Widget build(BuildContext context) {
+    return FutureBuilder<PersonSummary>(
+      future: _summary,
+      builder: (context, snap) {
+        final s = snap.data;
+        if (s == null) return const SizedBox.shrink();
+        return Padding(
+          padding: const EdgeInsets.only(bottom: 4),
+          child: Row(
+            children: [
+              Icon(
+                s.emailVerified
+                    ? Icons.mark_email_read_rounded
+                    : Icons.person_rounded,
+                size: 18,
+              ),
+              const SizedBox(width: 6),
+              Expanded(child: Text(s.label)),
+            ],
+          ),
+        );
+      },
     );
   }
 }
@@ -492,6 +558,7 @@ class _RequestCard extends StatelessWidget {
                   ),
                 ],
                 const SizedBox(height: 4),
+                _PersonLine(uid: r.requesterId),
                 RequestRoute(r),
                 if (r.publicPlace != null)
                   Padding(
@@ -850,6 +917,21 @@ class _HistoryTab extends StatelessWidget {
 
   final GuideInfo? guide;
 
+  Future<void> _ratePerson(BuildContext context, GuideRequest r) async {
+    final answer = await askRating(context, r.requesterName, aboutPerson: true);
+    if (answer == null) return;
+    final state = AppState.instance;
+    try {
+      await People.rate(r, answer.$1, comment: answer.$2);
+      state.announce('Avaliação enviada. Obrigado!', assistive: false);
+    } catch (_) {
+      state.announce(
+        'Não foi possível enviar a avaliação agora.',
+        assistive: false,
+      );
+    }
+  }
+
   @override
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
@@ -1014,6 +1096,26 @@ class _HistoryTab extends StatelessWidget {
                             padding: EdgeInsets.only(top: 6),
                             child: Text('Ainda não avaliado.'),
                           ),
+                        if (r.guideRating != null) ...[
+                          const SizedBox(height: 6),
+                          Row(
+                            children: [
+                              const Text('Sua nota para a pessoa: '),
+                              RatingStars(r.guideRating!.toDouble()),
+                            ],
+                          ),
+                        ],
+                        if (r.canGuideRate) ...[
+                          const SizedBox(height: 10),
+                          Align(
+                            alignment: Alignment.centerLeft,
+                            child: OutlinedButton.icon(
+                              onPressed: () => _ratePerson(context, r),
+                              icon: const Icon(Icons.star_outline_rounded),
+                              label: Text('Avaliar ${r.requesterName}'),
+                            ),
+                          ),
+                        ],
                         if (offerLink.contains(r.id) &&
                             links[r.requesterId] == null) ...[
                           const SizedBox(height: 10),

@@ -139,6 +139,21 @@ class GuideInfo {
 
   double? get average => ratingCount == 0 ? null : ratingSum / ratingCount;
 
+  /// Avaliações e média para o selo "Guia confiável".
+  static const trustedMinRatings = 5;
+  static const trustedMinAverage = 4.5;
+
+  /// Até ter [newGuideRatings] avaliações, o guia só aceita encontros em
+  /// lugar público e acompanha uma pessoa por vez.
+  static const newGuideRatings = 3;
+
+  bool get trusted =>
+      verified &&
+      ratingCount >= trustedMinRatings &&
+      (average ?? 0) >= trustedMinAverage;
+
+  bool get isNew => ratingCount < newGuideRatings;
+
   String get ratingLabel {
     final avg = average;
     if (avg == null) return 'Ainda sem avaliações';
@@ -209,7 +224,13 @@ class GuideRequest {
     this.startedAt,
     this.endedBy = '',
     this.endReason = '',
+    this.guideRating,
+    this.guideRatingComment = '',
   });
+
+  /// Nota que o guia deu a quem acompanhou (só outros guias veem a média).
+  final int? guideRating;
+  final String guideRatingComment;
 
   /// Quem pediu marcou o ponto de encontro como lugar público e movimentado
   /// (nulo em pedidos antigos).
@@ -266,6 +287,7 @@ class GuideRequest {
   bool get active => accepted || inProgress;
   bool get done => status == 'concluido';
   bool get canRate => done && rating == null;
+  bool get canGuideRate => done && guideRating == null;
   bool get sharingLocation => active && requesterLocation != null;
   int get codeTriesLeft => (maxCodeTries - codeTries).clamp(0, maxCodeTries);
 
@@ -305,6 +327,8 @@ class GuideRequest {
       startedAt: (data['startedAt'] as Timestamp?)?.toDate(),
       endedBy: data['endedBy'] as String? ?? '',
       endReason: data['endReason'] as String? ?? '',
+      guideRating: (data['guideRating'] as num?)?.toInt(),
+      guideRatingComment: data['guideRatingComment'] as String? ?? '',
     );
   }
 
@@ -396,6 +420,75 @@ class GuideService {
         'lastRatedRequest': request.id,
       });
     }
+    await batch.commit();
+  }
+}
+
+/// Resumo público de quem pede ajuda (`people/{uid}`), visto pelos guias:
+/// média das notas dadas pelos guias e se o e-mail foi confirmado.
+class PersonSummary {
+  const PersonSummary({
+    this.ratingSum = 0,
+    this.ratingCount = 0,
+    this.emailVerified = false,
+  });
+
+  final int ratingSum;
+  final int ratingCount;
+  final bool emailVerified;
+
+  double? get average => ratingCount == 0 ? null : ratingSum / ratingCount;
+
+  String get label => [
+    if (average == null)
+      'Ainda sem avaliações de guias'
+    else
+      'Nota dos guias: ${formatRating(average!)} de 5 '
+          '($ratingCount)',
+    if (emailVerified) 'e-mail confirmado',
+  ].join(' • ');
+
+  static PersonSummary fromMap(Map<String, dynamic>? data) => PersonSummary(
+    ratingSum: (data?['ratingSum'] as num?)?.toInt() ?? 0,
+    ratingCount: (data?['ratingCount'] as num?)?.toInt() ?? 0,
+    emailVerified: data?['emailVerified'] as bool? ?? false,
+  );
+}
+
+/// Resumo de quem pede ajuda e avaliação feita pelo guia.
+class People {
+  People._();
+
+  static final _db = FirebaseFirestore.instance;
+
+  static DocumentReference<Map<String, dynamic>> doc(String uid) =>
+      _db.collection('people').doc(uid);
+
+  static Future<PersonSummary> summary(String uid) async =>
+      PersonSummary.fromMap((await doc(uid).get()).data());
+
+  /// Guarda se o e-mail está confirmado (as regras conferem pelo login).
+  static Future<void> syncEmail(String uid, bool verified) =>
+      doc(uid).set({'emailVerified': verified}, SetOptions(merge: true));
+
+  /// O guia avalia quem acompanhou. A nota entra no pedido e no resumo da
+  /// pessoa na mesma gravação.
+  static Future<void> rate(
+    GuideRequest request,
+    int stars, {
+    String comment = '',
+  }) async {
+    final batch = _db.batch()
+      ..update(request.reference!, {
+        'guideRating': stars,
+        if (comment.trim().isNotEmpty) 'guideRatingComment': comment.trim(),
+        'guideRatedAt': FieldValue.serverTimestamp(),
+      })
+      ..set(doc(request.requesterId), {
+        'ratingSum': FieldValue.increment(stars),
+        'ratingCount': FieldValue.increment(1),
+        'lastRatedRequest': request.id,
+      }, SetOptions(merge: true));
     await batch.commit();
   }
 }

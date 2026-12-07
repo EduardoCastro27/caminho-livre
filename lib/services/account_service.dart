@@ -91,6 +91,7 @@ class AccountService {
       _mine('blocks', 'blocker', uid),
       _db.collection('moderation').doc(uid).get(),
       _db.collection('verifications').doc(uid).get(),
+      _db.collection('people').doc(uid).get(),
     ]);
     final requests = [
       ...results[4] as List<QueryDocumentSnapshot<Map<String, dynamic>>>,
@@ -131,6 +132,7 @@ class AccountService {
       'pessoasBloqueadas': docs(results[10]),
       'medidaDaEquipe': data(results[11]),
       'verificacaoDeIdentidade': data(results[12]),
+      'resumoVistoPelosGuias': data(results[13]),
       'observacao':
           'Contatos de emergência, destinos recentes e, sem o seu '
           'consentimento, as informações de saúde ficam só no aparelho.',
@@ -214,6 +216,7 @@ class AccountService {
       );
     }
     refs
+      ..add(_db.collection('people').doc(uid))
       ..add(_db.collection('verifications').doc(uid))
       ..add(_db.collection('guides').doc(uid))
       ..add(_db.collection('users').doc(uid));
