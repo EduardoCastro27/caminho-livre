@@ -339,65 +339,209 @@ service cloud.firestore {
           && !('locationAt' in request.resource.data));
     }
 
+    function changedOnly(keys) {
+      return request.resource.data.diff(resource.data).affectedKeys().hasOnly(keys);
+    }
+
+    function isRequester() {
+      return resource.data.requesterId == request.auth.uid;
+    }
+
+    function isGuide() {
+      return resource.data.guideId == request.auth.uid;
+    }
+
+    function shortText(value, max) {
+      return value is string && value.size() <= max;
+    }
+
+    // Encerrar por segurança: qualquer um dos dois, a qualquer momento do
+    // encontro, sem penalidade. A posição sai junto.
+    function endsForSafety(by) {
+      return resource.data.status in ['aceito', 'em_andamento']
+        && request.resource.data.status == 'encerrado'
+        && request.resource.data.endedBy == by
+        && shortText(request.resource.data.get('endReason', ''), 300)
+        && changedOnly(['status', 'endedBy', 'endReason', 'updatedAt',
+          'requesterLocation', 'locationAt'])
+        && locationClearedOrKept();
+    }
+
+    // Código do encontro: guardado em `private/meeting`, que só quem pediu lê.
+    function meetingCode(requestId) {
+      return get(/databases/$(database)/documents/guideRequests/$(requestId)/private/meeting).data.code;
+    }
+
     // Pedidos de acompanhamento: visíveis só para quem pediu e para o guia.
+    // pendente -> aceito -> em_andamento (código conferido) -> concluido;
+    // recusado, cancelado ou encerrado (por segurança) terminam antes.
     match /guideRequests/{requestId} {
       allow read: if admin()
-        || (registeredUser()
-          && (resource.data.requesterId == request.auth.uid
-            || resource.data.guideId == request.auth.uid));
+        || (registeredUser() && (isRequester() || isGuide()));
       allow create: if registeredUser()
         && request.resource.data.requesterId == request.auth.uid
         && request.resource.data.guideId != request.auth.uid
         && request.resource.data.status == 'pendente'
         && request.resource.data.createdAt == request.time
         && request.resource.data.keys().hasOnly([
-          'requesterId', 'requesterName', 'requesterPhone', 'requesterProfile',
+          'requesterId', 'requesterName', 'requesterProfile',
           'guideId', 'guideName', 'origin', 'destination', 'schedule',
-          'notes', 'status', 'createdAt', 'approxDistance'
+          'notes', 'status', 'createdAt', 'approxDistance', 'publicPlace'
         ])
+        && request.resource.data.get('publicPlace', true) is bool
         // Só a distância aproximada; a posição vai depois do aceite.
         && request.resource.data.get('approxDistance', 0) is number
         && request.resource.data.get('approxDistance', 0) >= 0;
       allow update: if registeredUser()
-        // O guia aceita, recusa ou conclui (e apaga a posição ao encerrar).
-        && ((resource.data.guideId == request.auth.uid
-            && request.resource.data.status in ['aceito', 'recusado', 'concluido']
-            && request.resource.data.diff(resource.data).affectedKeys()
-              .hasOnly(['status', 'guidePhone', 'updatedAt', 'requesterLocation', 'locationAt'])
-            && locationClearedOrKept())
-          // Quem pediu cancela (e apaga a posição).
-          || (resource.data.requesterId == request.auth.uid
-            && request.resource.data.status == 'cancelado'
-            && request.resource.data.diff(resource.data).affectedKeys()
-              .hasOnly(['status', 'updatedAt', 'requesterLocation', 'locationAt'])
-            && locationClearedOrKept())
-          // Quem pediu compartilha a posição só enquanto o pedido está aceito.
-          || (resource.data.requesterId == request.auth.uid
+        && (
+          // O guia aceita ou recusa um pedido novo.
+          (isGuide()
+            && resource.data.status == 'pendente'
+            && request.resource.data.status in ['aceito', 'recusado']
+            && changedOnly(['status', 'updatedAt']))
+          // O guia registra uma tentativa de código (no máximo 5).
+          || (isGuide()
             && resource.data.status == 'aceito'
             && request.resource.data.status == 'aceito'
-            && request.resource.data.diff(resource.data).affectedKeys()
-              .hasOnly(['requesterLocation', 'locationAt'])
+            && changedOnly(['startCode', 'codeTries'])
+            && request.resource.data.startCode is string
+            && request.resource.data.startCode.matches('^[0-9]{4}$')
+            && request.resource.data.codeTries == resource.data.get('codeTries', 0) + 1
+            && request.resource.data.codeTries <= 5)
+          // O guia inicia: a última tentativa gravada precisa ser o código
+          // certo. Assim cada palpite conta para o limite.
+          || (isGuide()
+            && resource.data.status == 'aceito'
+            && request.resource.data.status == 'em_andamento'
+            && changedOnly(['status', 'startedAt', 'guidePhone'])
+            && request.resource.data.startedAt == request.time
+            && shortText(request.resource.data.get('guidePhone', ''), 20)
+            && resource.data.get('startCode', '') == meetingCode(requestId))
+          // O guia conclui um acompanhamento em andamento.
+          || (isGuide()
+            && resource.data.status == 'em_andamento'
+            && request.resource.data.status == 'concluido'
+            && changedOnly(['status', 'updatedAt', 'requesterLocation', 'locationAt'])
+            && locationClearedOrKept())
+          || (isGuide() && endsForSafety('guia'))
+          || (isRequester() && endsForSafety('solicitante'))
+          // Quem pediu cancela antes do encontro (e apaga a posição).
+          || (isRequester()
+            && resource.data.status in ['pendente', 'aceito']
+            && request.resource.data.status == 'cancelado'
+            && changedOnly(['status', 'updatedAt', 'requesterLocation', 'locationAt'])
+            && locationClearedOrKept())
+          // Quem pediu gera outro código: as tentativas voltam a zero.
+          || (isRequester()
+            && resource.data.status == 'aceito'
+            && request.resource.data.status == 'aceito'
+            && changedOnly(['codeTries', 'startCode'])
+            && request.resource.data.codeTries == 0
+            && !('startCode' in request.resource.data))
+          // Quem pediu passa o telefone depois do encontro confirmado.
+          || (isRequester()
+            && resource.data.status == 'em_andamento'
+            && request.resource.data.status == 'em_andamento'
+            && changedOnly(['requesterPhone'])
+            && shortText(request.resource.data.requesterPhone, 20))
+          // Quem pediu compartilha a posição enquanto aceito ou em andamento.
+          || (isRequester()
+            && resource.data.status in ['aceito', 'em_andamento']
+            && request.resource.data.status == resource.data.status
+            && changedOnly(['requesterLocation', 'locationAt'])
             && (!('requesterLocation' in request.resource.data)
               || (request.resource.data.requesterLocation is latlng
                 && request.resource.data.locationAt == request.time)))
           // Quem pediu avalia o guia uma vez, depois de concluído.
-          || (resource.data.requesterId == request.auth.uid
+          || (isRequester()
             && resource.data.status == 'concluido'
             && !('rating' in resource.data)
-            && request.resource.data.diff(resource.data).affectedKeys()
-              .hasOnly(['rating', 'ratingComment', 'ratedAt'])
+            && changedOnly(['rating', 'ratingComment', 'ratedAt'])
             && request.resource.data.rating is int
             && request.resource.data.rating >= 1
             && request.resource.data.rating <= 5
-            && request.resource.data.get('ratingComment', '') is string
-            && request.resource.data.get('ratingComment', '').size() <= 300
+            && shortText(request.resource.data.get('ratingComment', ''), 300)
             && request.resource.data.ratedAt == request.time
-            && guideRatingCounted(resource.data.guideId, requestId)));
+            && guideRatingCounted(resource.data.guideId, requestId))
+        );
       // Quem pediu e o guia podem apagar o pedido (exclusão de conta).
       allow delete: if admin()
-        || (registeredUser()
-          && (resource.data.requesterId == request.auth.uid
-            || resource.data.guideId == request.auth.uid));
+        || (registeredUser() && (isRequester() || isGuide()));
+
+      function parent() {
+        return get(/databases/$(database)/documents/guideRequests/$(requestId)).data;
+      }
+
+      function isParty() {
+        return registeredUser()
+          && (parent().requesterId == request.auth.uid
+            || parent().guideId == request.auth.uid);
+      }
+
+      // Código do encontro: só quem pediu lê e grava, e só com o pedido
+      // aceito. O guia nunca lê; as regras conferem por ele.
+      match /private/{docId} {
+        allow read: if registeredUser()
+          && parent().requesterId == request.auth.uid;
+        allow create, update: if registeredUser()
+          && docId == 'meeting'
+          && parent().requesterId == request.auth.uid
+          && parent().status == 'aceito'
+          && request.resource.data.keys().hasOnly(['code', 'createdAt'])
+          && request.resource.data.code is string
+          && request.resource.data.code.matches('^[0-9]{4}$')
+          && request.resource.data.createdAt == request.time;
+        allow delete: if admin()
+          || (registeredUser() && parent().requesterId == request.auth.uid);
+      }
+
+      // Chat do pedido: só os dois leem; envio enquanto o pedido está aberto.
+      // Nada é editado; os alertas (`flags`) ficam para a moderação.
+      match /messages/{messageId} {
+        allow read: if admin() || isParty();
+        allow create: if isParty()
+          && parent().status in ['pendente', 'aceito', 'em_andamento']
+          && request.resource.data.keys().hasOnly(['from', 'text', 'at', 'flags'])
+          && request.resource.data.from == request.auth.uid
+          && request.resource.data.text is string
+          && request.resource.data.text.size() > 0
+          && request.resource.data.text.size() <= 500
+          && request.resource.data.at == request.time
+          && request.resource.data.get('flags', []) is list
+          && request.resource.data.get('flags', []).size() <= 5;
+        allow delete: if admin() || isParty();
+      }
+    }
+
+    // Link do trajeto para os contatos de confiança: quem tem o token (longo
+    // e aleatório) lê sem login; ninguém lista; só o dono grava.
+    match /liveShares/{token} {
+      allow get: if true;
+      allow list: if registeredUser() && resource.data.ownerId == request.auth.uid;
+      allow create: if registeredUser()
+        && token.size() >= 20
+        && request.resource.data.ownerId == request.auth.uid
+        && request.resource.data.keys().hasOnly([
+          'ownerId', 'ownerName', 'guideName', 'destination', 'active',
+          'alert', 'createdAt'
+        ])
+        && shortText(request.resource.data.ownerName, 80)
+        && shortText(request.resource.data.guideName, 80)
+        && shortText(request.resource.data.get('destination', ''), 200)
+        && request.resource.data.active == true
+        && request.resource.data.alert == false
+        && request.resource.data.createdAt == request.time;
+      allow update: if registeredUser()
+        && resource.data.ownerId == request.auth.uid
+        && changedOnly(['position', 'at', 'active', 'alert', 'alertAt'])
+        && (!('position' in request.resource.data)
+          || request.resource.data.position is latlng)
+        && request.resource.data.active is bool
+        && request.resource.data.alert is bool
+        // Encerrado, não volta a ficar ativo.
+        && (resource.data.active == true || request.resource.data.active == false);
+      allow delete: if admin()
+        || (registeredUser() && resource.data.ownerId == request.auth.uid);
     }
 
     // Vínculo "pessoa que acompanho": o guia propõe a partir de um pedido
@@ -424,7 +568,7 @@ service cloud.firestore {
         // Só quem o guia já atendeu (pedido aceito ou concluído).
         && get(/databases/$(database)/documents/guideRequests/$(request.resource.data.fromRequest)).data.guideId == request.auth.uid
         && get(/databases/$(database)/documents/guideRequests/$(request.resource.data.fromRequest)).data.requesterId == request.resource.data.personId
-        && get(/databases/$(database)/documents/guideRequests/$(request.resource.data.fromRequest)).data.status in ['aceito', 'concluido'];
+        && get(/databases/$(database)/documents/guideRequests/$(request.resource.data.fromRequest)).data.status in ['aceito', 'em_andamento', 'concluido'];
       // Só a pessoa confirma.
       allow update: if registeredUser()
         && resource.data.personId == request.auth.uid

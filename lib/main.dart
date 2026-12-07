@@ -9,6 +9,7 @@ import 'package:flutter_localizations/flutter_localizations.dart';
 import 'firebase_options.dart';
 import 'screens/home_shell.dart';
 import 'screens/landing_screen.dart';
+import 'screens/track_screen.dart';
 import 'services/feedback_service.dart';
 import 'services/outbox.dart';
 import 'state/app_state.dart';
@@ -22,6 +23,12 @@ Future<void> main() async {
     );
   } catch (_) {
     // Sem Firebase o app abre em modo local (sem login nem dados da comunidade).
+  }
+  // Link do trajeto aberto por um contato de confiança: só o mapa, sem login.
+  final track = Uri.base.queryParameters['acompanhar'];
+  if (kIsWeb && track != null && track.isNotEmpty && Firebase.apps.isNotEmpty) {
+    runApp(TrackApp(token: track));
+    return;
   }
   await AppState.instance.load();
   if (Firebase.apps.isNotEmpty) {
@@ -83,6 +90,24 @@ class CaminhoLivreApp extends StatelessWidget {
       },
     );
   }
+}
+
+/// App reduzido para quem recebeu o link do trajeto.
+class TrackApp extends StatelessWidget {
+  const TrackApp({super.key, required this.token});
+
+  final String token;
+
+  @override
+  Widget build(BuildContext context) => MaterialApp(
+    title: 'Caminho Livre • Trajeto',
+    debugShowCheckedModeBanner: false,
+    theme: AppTheme.light(),
+    locale: const Locale('pt', 'BR'),
+    supportedLocales: const [Locale('pt', 'BR')],
+    localizationsDelegates: GlobalMaterialLocalizations.delegates,
+    home: TrackScreen(token: token),
+  );
 }
 
 /// Mostra a página de abertura para quem ainda não entrou nem escolheu

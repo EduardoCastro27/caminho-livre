@@ -86,7 +86,19 @@ class AccountService {
       _mine('guideRequests', 'guideId', uid),
       _mine('guideLinks', 'guideId', uid),
       _mine('guideLinks', 'personId', uid),
+      _mine('liveShares', 'ownerId', uid),
     ]);
+    final requests = [
+      ...results[4] as List<QueryDocumentSnapshot<Map<String, dynamic>>>,
+      ...results[5] as List<QueryDocumentSnapshot<Map<String, dynamic>>>,
+    ];
+    final messages = <Map<String, dynamic>>[];
+    for (final r in requests) {
+      final snap = await r.reference.collection('messages').get();
+      for (final m in snap.docs) {
+        messages.add({'pedido': r.id, ...m.data()});
+      }
+    }
     Map<String, dynamic>? data(Object? snap) =>
         (snap as DocumentSnapshot<Map<String, dynamic>>).data();
     List<Map<String, dynamic>> docs(Object? list) => [
@@ -109,6 +121,8 @@ class AccountService {
       'pedidosDeAcompanhamentoRecebidos': docs(results[5]),
       'pessoasQueAcompanho': docs(results[6]),
       'meusGuiasDePreferencia': docs(results[7]),
+      'linksDoTrajeto': docs(results[8]),
+      'mensagensDosPedidos': messages,
       'observacao':
           'Contatos de emergência, destinos recentes e, sem o seu '
           'consentimento, as informações de saúde ficam só no aparelho.',
@@ -160,11 +174,20 @@ class AccountService {
         _db.collection(parts[0]).doc(parts[1]).collection('feedback').doc(uid),
       );
     }
+    // Mensagens e código do encontro saem antes do pedido.
     for (final field in ['requesterId', 'guideId']) {
-      refs.addAll(
-        (await _mine('guideRequests', field, uid)).map((d) => d.reference),
-      );
+      for (final d in await _mine('guideRequests', field, uid)) {
+        final messages = await d.reference.collection('messages').get();
+        refs.addAll(messages.docs.map((m) => m.reference));
+        if (field == 'requesterId') {
+          refs.add(d.reference.collection('private').doc('meeting'));
+        }
+        refs.add(d.reference);
+      }
     }
+    refs.addAll(
+      (await _mine('liveShares', 'ownerId', uid)).map((d) => d.reference),
+    );
     for (final field in ['guideId', 'personId']) {
       refs.addAll(
         (await _mine('guideLinks', field, uid)).map((d) => d.reference),

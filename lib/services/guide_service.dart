@@ -8,12 +8,14 @@ import 'geohash.dart';
 const requestStatusLabels = {
   'pendente': 'Aguardando resposta',
   'aceito': 'Aceito',
+  'em_andamento': 'Em andamento',
   'recusado': 'Recusado',
   'cancelado': 'Cancelado',
   'concluido': 'Concluído',
+  'encerrado': 'Encerrado por segurança',
 };
 
-const _openStatuses = ['pendente', 'aceito'];
+const _openStatuses = ['pendente', 'aceito', 'em_andamento'];
 
 /// "4,8" no padrão brasileiro.
 String formatRating(double value) =>
@@ -199,7 +201,29 @@ class GuideRequest {
     this.requesterLocation,
     this.locationAt,
     this.approxDistance,
+    this.publicPlace,
+    this.codeTries = 0,
+    this.startedAt,
+    this.endedBy = '',
+    this.endReason = '',
   });
+
+  /// Quem pediu marcou o ponto de encontro como lugar público e movimentado
+  /// (nulo em pedidos antigos).
+  final bool? publicPlace;
+
+  /// Códigos que o guia já digitou para iniciar (no máximo
+  /// [maxCodeTries]).
+  final int codeTries;
+
+  /// Quando o guia confirmou o código e o acompanhamento começou.
+  final DateTime? startedAt;
+
+  /// Quem encerrou por segurança ('guia' ou 'solicitante') e o motivo.
+  final String endedBy;
+  final String endReason;
+
+  static const maxCodeTries = 5;
 
   /// Distância aproximada (m) entre quem pediu e o ponto do guia, calculada
   /// no aparelho de quem pediu. O guia não recebe a posição antes de aceitar.
@@ -231,9 +255,16 @@ class GuideRequest {
 
   bool get open => _openStatuses.contains(status);
   bool get accepted => status == 'aceito';
+
+  /// O guia conferiu o código: os dois estão juntos.
+  bool get inProgress => status == 'em_andamento';
+
+  /// Aceito ou em andamento: a posição pode ser compartilhada.
+  bool get active => accepted || inProgress;
   bool get done => status == 'concluido';
   bool get canRate => done && rating == null;
-  bool get sharingLocation => accepted && requesterLocation != null;
+  bool get sharingLocation => active && requesterLocation != null;
+  int get codeTriesLeft => (maxCodeTries - codeTries).clamp(0, maxCodeTries);
 
   String get statusLabel => requestStatusLabels[status] ?? status;
 
@@ -266,6 +297,11 @@ class GuideRequest {
           : null,
       locationAt: (data['locationAt'] as Timestamp?)?.toDate(),
       approxDistance: (data['approxDistance'] as num?)?.toDouble(),
+      publicPlace: data['publicPlace'] as bool?,
+      codeTries: (data['codeTries'] as num?)?.toInt() ?? 0,
+      startedAt: (data['startedAt'] as Timestamp?)?.toDate(),
+      endedBy: data['endedBy'] as String? ?? '',
+      endReason: data['endReason'] as String? ?? '',
     );
   }
 
@@ -317,18 +353,15 @@ class GuideService {
   static const _locationFields = ['requesterLocation', 'locationAt'];
 
   /// O guia aceita, recusa ou conclui. Ao encerrar, a posição compartilhada
-  /// é apagada do pedido.
-  static Future<void> respond(
-    GuideRequest request,
-    String status, {
-    String guidePhone = '',
-  }) => request.reference!.update({
-    'status': status,
-    if (status == 'aceito') 'guidePhone': guidePhone,
-    if (status != 'aceito')
-      for (final f in _locationFields) f: FieldValue.delete(),
-    'updatedAt': FieldValue.serverTimestamp(),
-  });
+  /// é apagada do pedido. O telefone do guia só vai para a pessoa quando o
+  /// acompanhamento começa (ver MeetingService.start).
+  static Future<void> respond(GuideRequest request, String status) =>
+      request.reference!.update({
+        'status': status,
+        if (status != 'aceito')
+          for (final f in _locationFields) f: FieldValue.delete(),
+        'updatedAt': FieldValue.serverTimestamp(),
+      });
 
   /// Quem pediu cancela; a posição compartilhada também sai.
   static Future<void> cancel(GuideRequest request) =>

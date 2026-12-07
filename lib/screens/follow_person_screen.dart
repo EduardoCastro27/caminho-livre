@@ -99,7 +99,7 @@ class _FollowPersonScreenState extends State<FollowPersonScreen> {
           final r = snap.hasData
               ? GuideRequest.fromDoc(snap.data!)
               : widget.request;
-          final person = r.accepted ? r.requesterLocation : null;
+          final person = r.active ? r.requesterLocation : null;
           if (person != null && !_centered) {
             _centered = true;
             WidgetsBinding.instance.addPostFrameCallback((_) {
@@ -170,11 +170,11 @@ class _FollowPersonScreenState extends State<FollowPersonScreen> {
                       crossAxisAlignment: CrossAxisAlignment.stretch,
                       children: [
                         Text(
-                          !r.accepted
+                          !r.active
                               ? 'Este acompanhamento foi ${r.statusLabel.toLowerCase()}.'
                               : person == null
                               ? '${r.requesterName} ainda não compartilhou a '
-                                    'localização. Combine pelo telefone.'
+                                    'localização. Combine pelo chat.'
                               : 'Posição atualizada ${_age(r.locationAt)}'
                                     '${distance == null ? '.' : ' • a ${Geo.formatDistance(distance)} de você.'}',
                           style: const TextStyle(fontWeight: FontWeight.w800),
@@ -192,13 +192,13 @@ class _FollowPersonScreenState extends State<FollowPersonScreen> {
                                 icon: const Icon(Icons.center_focus_strong),
                                 label: const Text('Centralizar na pessoa'),
                               ),
-                            if (r.requesterPhone.isNotEmpty)
+                            if (r.inProgress && r.requesterPhone.isNotEmpty)
                               OutlinedButton.icon(
                                 onPressed: () => callPhone(r.requesterPhone),
                                 icon: const Icon(Icons.call_rounded),
                                 label: const Text('Ligar'),
                               ),
-                            if (r.accepted)
+                            if (r.inProgress)
                               OutlinedButton(
                                 onPressed: () => _conclude(r),
                                 child: const Text('Concluir'),

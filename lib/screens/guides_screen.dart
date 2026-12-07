@@ -7,9 +7,12 @@ import '../data/queries.dart';
 import '../services/guide_finder.dart';
 import '../services/guide_service.dart';
 import '../services/location_share.dart';
+import '../services/meeting_service.dart';
 import '../state/app_state.dart';
 import '../widgets/common.dart';
 import '../widgets/guide_widgets.dart';
+import '../widgets/safety_widgets.dart';
+import 'chat_screen.dart';
 
 /// Rede de apoio do modo guiado: guias disponíveis (os de preferência
 /// primeiro), pedido de acompanhamento e histórico com avaliações.
@@ -302,6 +305,9 @@ class _RequestTabState extends State<_RequestTab> {
   String? _guideId;
   var _sending = false;
 
+  /// Ponto de encontro em lugar público e movimentado (recomendado).
+  var _publicPlace = true;
+
   @override
   void initState() {
     super.initState();
@@ -335,8 +341,8 @@ class _RequestTabState extends State<_RequestTab> {
       await FirebaseFirestore.instance.collection('guideRequests').add({
         'requesterId': state.user!.uid,
         'requesterName': state.displayName,
-        'requesterPhone': state.profile.phone,
         'requesterProfile': state.profile.summary,
+        'publicPlace': _publicPlace,
         'guideId': match.guide.id,
         'guideName': match.guide.name,
         'origin': _origin.text.trim(),
@@ -374,6 +380,8 @@ class _RequestTabState extends State<_RequestTab> {
           child: PageBody(
             children: [
               _OpenRequests(uid: uid),
+              const SafetyTipsCard(),
+              const SizedBox(height: 12),
               const SectionTitle(
                 'Novo pedido de acompanhamento',
                 subtitle:
@@ -417,7 +425,20 @@ class _RequestTabState extends State<_RequestTab> {
                     ? 'Informe o ponto de encontro.'
                     : null,
               ),
-              const SizedBox(height: 12),
+              CheckboxListTile(
+                contentPadding: EdgeInsets.zero,
+                value: _publicPlace,
+                onChanged: (v) => setState(() => _publicPlace = v ?? false),
+                title: const Text('É um lugar público e movimentado'),
+                subtitle: Text(
+                  _publicPlace
+                      ? 'Ex.: ponto de ônibus, praça, entrada de loja ou '
+                            'estação.'
+                      : 'Prefira encontrar o guia em lugar público. O guia '
+                            'verá que o ponto não é público.',
+                ),
+              ),
+              const SizedBox(height: 4),
               TextFormField(
                 controller: _destination,
                 decoration: const InputDecoration(
@@ -493,7 +514,8 @@ class _OpenRequests extends StatelessWidget {
             crossAxisAlignment: CrossAxisAlignment.stretch,
             children: [
               const SectionTitle('Seus pedidos em andamento'),
-              for (final r in open) _OpenRequestCard(request: r),
+              for (final r in open)
+                _OpenRequestCard(key: ValueKey(r.id), request: r),
             ],
           ),
         );
@@ -502,12 +524,22 @@ class _OpenRequests extends StatelessWidget {
   }
 }
 
-class _OpenRequestCard extends StatelessWidget {
-  const _OpenRequestCard({required this.request});
+class _OpenRequestCard extends StatefulWidget {
+  const _OpenRequestCard({super.key, required this.request});
 
   final GuideRequest request;
 
-  Future<void> _cancel(BuildContext context) async {
+  @override
+  State<_OpenRequestCard> createState() => _OpenRequestCardState();
+}
+
+class _OpenRequestCardState extends State<_OpenRequestCard> {
+  /// Código do encontro, para o chat não deixar enviá-lo.
+  String? _code;
+
+  GuideRequest get request => widget.request;
+
+  Future<void> _cancel() async {
     final state = AppState.instance;
     try {
       if (LocationShare.instance.isSharing(request.id)) {
@@ -520,16 +552,52 @@ class _OpenRequestCard extends StatelessWidget {
     }
   }
 
+  Future<void> _end() async {
+    final reason = await askEndForSafety(context, byGuide: false);
+    if (reason == null) return;
+    final state = AppState.instance;
+    try {
+      if (LocationShare.instance.isSharing(request.id)) {
+        await LocationShare.instance.stop(clear: false);
+      }
+      await MeetingService.endForSafety(
+        request,
+        byGuide: false,
+        reason: reason,
+      );
+      state.announce(
+        'Acompanhamento encerrado. Se precisar, use o botão SOS.',
+        speakIt: false,
+      );
+    } catch (_) {
+      state.announce('Não foi possível encerrar agora. Use o SOS se precisar.');
+    }
+  }
+
+  Future<void> _sharePhone() async {
+    final state = AppState.instance;
+    try {
+      await MeetingService.shareRequesterPhone(request, state.profile.phone);
+      state.announce(
+        'Seu telefone foi enviado para ${request.guideName}.',
+        speakIt: false,
+      );
+    } catch (_) {
+      state.announce('Não foi possível enviar o telefone agora.');
+    }
+  }
+
   @override
   Widget build(BuildContext context) {
     final scheme = Theme.of(context).colorScheme;
-    final accepted = request.accepted;
+    final r = request;
+    final myPhone = AppState.instance.profile.phone.trim();
     return Padding(
       padding: const EdgeInsets.only(bottom: 10),
       child: Semantics(
         liveRegion: true,
         child: Card(
-          color: accepted ? scheme.secondaryContainer : null,
+          color: r.active ? scheme.secondaryContainer : null,
           child: Padding(
             padding: const EdgeInsets.all(16),
             child: Column(
@@ -538,7 +606,9 @@ class _OpenRequestCard extends StatelessWidget {
                 Row(
                   children: [
                     Icon(
-                      accepted
+                      r.inProgress
+                          ? Icons.directions_walk_rounded
+                          : r.accepted
                           ? Icons.check_circle_rounded
                           : Icons.hourglass_top_rounded,
                       color: scheme.primary,
@@ -546,33 +616,68 @@ class _OpenRequestCard extends StatelessWidget {
                     const SizedBox(width: 8),
                     Expanded(
                       child: Text(
-                        '${request.guideName}: ${request.statusLabel}',
+                        '${r.guideName}: ${r.statusLabel}',
                         style: const TextStyle(fontWeight: FontWeight.w800),
                       ),
                     ),
                   ],
                 ),
                 const SizedBox(height: 6),
-                RequestRoute(request),
-                if (accepted) ...[
+                RequestRoute(r),
+                if (r.accepted) ...[
+                  const SizedBox(height: 10),
+                  MeetingCodeCard(
+                    request: r,
+                    onCode: (c) => setState(() => _code = c),
+                  ),
+                ],
+                if (r.inProgress) ...[
+                  const SizedBox(height: 10),
+                  LiveShareCard(request: r),
+                ],
+                if (r.active) ...[
                   const SizedBox(height: 8),
-                  _ShareLocationTile(request: request),
+                  _ShareLocationTile(request: r),
                 ],
                 const SizedBox(height: 10),
                 Wrap(
                   spacing: 8,
                   runSpacing: 8,
                   children: [
-                    if (accepted && request.guidePhone.isNotEmpty)
+                    FilledButton.tonalIcon(
+                      onPressed: () =>
+                          ChatScreen.open(context, r, secret: _code),
+                      icon: const Icon(Icons.forum_rounded),
+                      label: const Text('Conversar'),
+                    ),
+                    if (r.inProgress && r.guidePhone.isNotEmpty)
                       FilledButton.icon(
-                        onPressed: () => callPhone(request.guidePhone),
+                        onPressed: () => callPhone(r.guidePhone),
                         icon: const Icon(Icons.call_rounded),
                         label: const Text('Ligar para o guia'),
                       ),
-                    OutlinedButton(
-                      onPressed: () => _cancel(context),
-                      child: const Text('Cancelar pedido'),
-                    ),
+                    if (r.inProgress &&
+                        r.requesterPhone.isEmpty &&
+                        myPhone.isNotEmpty)
+                      OutlinedButton.icon(
+                        onPressed: _sharePhone,
+                        icon: const Icon(Icons.phone_forwarded_rounded),
+                        label: const Text('Passar meu telefone ao guia'),
+                      ),
+                    if (!r.inProgress)
+                      OutlinedButton(
+                        onPressed: _cancel,
+                        child: const Text('Cancelar pedido'),
+                      ),
+                    if (r.active)
+                      OutlinedButton.icon(
+                        style: OutlinedButton.styleFrom(
+                          foregroundColor: scheme.error,
+                        ),
+                        onPressed: _end,
+                        icon: const Icon(Icons.gpp_maybe_rounded),
+                        label: const Text('Encerrar por segurança'),
+                      ),
                   ],
                 ),
               ],
@@ -584,7 +689,7 @@ class _OpenRequestCard extends StatelessWidget {
   }
 }
 
-/// Liga e desliga o compartilhamento da posição com o guia.
+// Liga e desliga o compartilhamento da posição com o guia.
 class _ShareLocationTile extends StatelessWidget {
   const _ShareLocationTile({required this.request});
 

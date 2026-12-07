@@ -6,10 +6,13 @@ import 'package:flutter/material.dart';
 import '../data/queries.dart';
 import '../services/guide_service.dart';
 import '../services/location_service.dart';
+import '../services/meeting_service.dart';
 import '../services/nearby_service.dart';
 import '../state/app_state.dart';
 import '../widgets/common.dart';
 import '../widgets/guide_widgets.dart';
+import '../widgets/safety_widgets.dart';
+import 'chat_screen.dart';
 import 'follow_person_screen.dart';
 
 /// Área do guia: pedidos recebidos, disponibilidade e região, e histórico
@@ -91,16 +94,68 @@ class _RequestsTab extends StatelessWidget {
   Future<void> _respond(GuideRequest r, String status) async {
     final state = AppState.instance;
     try {
-      await GuideService.respond(r, status, guidePhone: state.profile.phone);
+      await GuideService.respond(r, status);
       state.announce(switch (status) {
         'aceito' =>
-          'Pedido de ${r.requesterName} aceito. Combine os detalhes pelo '
-              'telefone.',
+          'Pedido de ${r.requesterName} aceito. Combine pelo chat e, ao '
+              'encontrar a pessoa, peça o código do encontro.',
         'recusado' => 'Pedido recusado.',
         _ => 'Acompanhamento concluído. Obrigado por ajudar!',
       }, assistive: false);
     } catch (_) {
       state.announce('Não foi possível atualizar o pedido.', assistive: false);
+    }
+  }
+
+  /// Confere o código que a pessoa disse e inicia o acompanhamento.
+  Future<void> _start(BuildContext context, GuideRequest r) async {
+    final state = AppState.instance;
+    if (r.codeTriesLeft == 0) {
+      state.announce(
+        'As tentativas acabaram. Peça a ${r.requesterName} para gerar outro '
+        'código no aparelho.',
+        assistive: false,
+      );
+      return;
+    }
+    final code = await askMeetingCode(context, r);
+    if (code == null) return;
+    try {
+      final ok = await MeetingService.start(
+        r,
+        code,
+        guidePhone: state.profile.phone,
+      );
+      final left = r.codeTriesLeft - 1;
+      state.announce(
+        ok
+            ? 'Acompanhamento iniciado com ${r.requesterName}.'
+            : left > 0
+            ? 'Código errado. ${left == 1 ? 'Resta 1 tentativa' : 'Restam $left tentativas'}.'
+            : 'Código errado. Peça a ${r.requesterName} para gerar outro '
+                  'código.',
+        assistive: false,
+      );
+    } catch (_) {
+      state.announce(
+        'Não foi possível conferir o código agora.',
+        assistive: false,
+      );
+    }
+  }
+
+  Future<void> _end(BuildContext context, GuideRequest r) async {
+    final reason = await askEndForSafety(context, byGuide: true);
+    if (reason == null) return;
+    final state = AppState.instance;
+    try {
+      await MeetingService.endForSafety(r, byGuide: true, reason: reason);
+      state.announce(
+        'Acompanhamento encerrado. Se precisar, use o SOS.',
+        assistive: false,
+      );
+    } catch (_) {
+      state.announce('Não foi possível encerrar agora.', assistive: false);
     }
   }
 
@@ -119,11 +174,13 @@ class _RequestsTab extends StatelessWidget {
           final all = GuideRequest.sorted(
             (snapshot.data?.docs ?? const []).map(GuideRequest.fromDoc),
           );
-          final active = all.where((r) => r.accepted).toList();
+          final active = all.where((r) => r.active).toList();
           final pending = all.where((r) => r.status == 'pendente').toList();
           return PageBody(
             children: [
               _AvailabilityBanner(guide: guide),
+              const SafetyTipsCard(forGuide: true),
+              const SizedBox(height: 12),
               if (active.isNotEmpty) ...[
                 const SectionTitle('Acompanhando agora'),
                 for (final r in active)
@@ -132,22 +189,43 @@ class _RequestsTab extends StatelessWidget {
                     link: links[r.requesterId],
                     serviceRadius: guide?.serviceRadius,
                     actions: [
-                      FilledButton.icon(
-                        onPressed: () => FollowPersonScreen.open(context, r),
-                        icon: const Icon(Icons.share_location_rounded),
-                        label: const Text('Acompanhar trajeto'),
+                      if (r.accepted)
+                        FilledButton.icon(
+                          onPressed: () => _start(context, r),
+                          icon: const Icon(Icons.pin_rounded),
+                          label: const Text('Encontrei: digitar código'),
+                        ),
+                      if (r.inProgress || r.sharingLocation)
+                        FilledButton.icon(
+                          onPressed: () => FollowPersonScreen.open(context, r),
+                          icon: const Icon(Icons.share_location_rounded),
+                          label: const Text('Acompanhar trajeto'),
+                        ),
+                      FilledButton.tonalIcon(
+                        onPressed: () => ChatScreen.open(context, r),
+                        icon: const Icon(Icons.forum_rounded),
+                        label: const Text('Conversar'),
                       ),
-                      if (r.requesterPhone.isNotEmpty)
+                      if (r.inProgress && r.requesterPhone.isNotEmpty)
                         OutlinedButton.icon(
                           onPressed: () => callPhone(r.requesterPhone),
                           icon: const Icon(Icons.call_rounded),
                           label: const Text('Ligar'),
                         ),
-                      OutlinedButton(
-                        onPressed: () => _respond(r, 'concluido'),
-                        child: const Text('Concluir'),
+                      if (r.inProgress)
+                        OutlinedButton(
+                          onPressed: () => _respond(r, 'concluido'),
+                          child: const Text('Concluir'),
+                        ),
+                      OutlinedButton.icon(
+                        style: OutlinedButton.styleFrom(
+                          foregroundColor: Theme.of(context).colorScheme.error,
+                        ),
+                        onPressed: () => _end(context, r),
+                        icon: const Icon(Icons.gpp_maybe_rounded),
+                        label: const Text('Encerrar por segurança'),
                       ),
-                      if (links[r.requesterId] == null)
+                      if (r.inProgress && links[r.requesterId] == null)
                         ProposeLinkButton(request: r),
                     ],
                   ),
@@ -179,6 +257,11 @@ class _RequestsTab extends StatelessWidget {
                     OutlinedButton(
                       onPressed: () => _respond(r, 'recusado'),
                       child: const Text('Recusar'),
+                    ),
+                    FilledButton.tonalIcon(
+                      onPressed: () => ChatScreen.open(context, r),
+                      icon: const Icon(Icons.forum_rounded),
+                      label: const Text('Conversar'),
                     ),
                   ],
                 ),
@@ -358,6 +441,35 @@ class _RequestCard extends StatelessWidget {
                 ],
                 const SizedBox(height: 4),
                 RequestRoute(r),
+                if (r.publicPlace != null)
+                  Padding(
+                    padding: const EdgeInsets.only(top: 6),
+                    child: Row(
+                      children: [
+                        Icon(
+                          r.publicPlace!
+                              ? Icons.storefront_rounded
+                              : Icons.warning_amber_rounded,
+                          size: 18,
+                          color: r.publicPlace! ? null : scheme.error,
+                        ),
+                        const SizedBox(width: 6),
+                        Expanded(
+                          child: Text(
+                            r.publicPlace!
+                                ? 'Encontro em lugar público'
+                                : 'O ponto de encontro não é um lugar '
+                                      'público. Combine pelo chat um local '
+                                      'movimentado.',
+                            style: TextStyle(
+                              fontWeight: FontWeight.w700,
+                              color: r.publicPlace! ? null : scheme.error,
+                            ),
+                          ),
+                        ),
+                      ],
+                    ),
+                  ),
                 if (d != null)
                   Container(
                     margin: const EdgeInsets.only(top: 8),

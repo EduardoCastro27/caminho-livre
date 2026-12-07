@@ -224,3 +224,41 @@ define o menu inferior e as telas:
 - **Privacidade**: o pedido leva só a distância aproximada (`approxDistance`).
   Fora do raio, o guia vê a distância e o tempo a pé antes de aceitar. A
   posição exata só vai depois do aceite, se a pessoa compartilhar.
+
+## Segurança dos atendimentos
+
+Tudo funciona no plano gratuito do Firebase, sem servidor. O que depende de
+servidor ou de empresa parceira está em "Limites" no fim desta seção.
+
+### Encontro seguro
+
+- **Fluxo do pedido**: `pendente` → `aceito` → `em_andamento` → `concluido`.
+  `recusado`, `cancelado` e `encerrado` (por segurança) terminam antes.
+- **Código do encontro**: com o pedido aceito, o aparelho de quem pediu gera 4
+  números (`guideRequests/{id}/private/meeting`, que só essa pessoa lê). O guia
+  digita o código ao encontrar a pessoa. A tentativa é gravada antes
+  (`startCode`, `codeTries`, no máximo 5) e só depois as regras conferem o
+  código para passar a `em_andamento`. Quem pediu pode gerar outro código.
+- **Telefone só depois do encontro**: o pedido não leva mais o telefone. O guia
+  passa o dele ao iniciar; quem pediu passa o seu com um toque, se quiser.
+- **Chat** (`guideRequests/{id}/messages`): só os dois leem, envio enquanto o
+  pedido está aberto, até 500 caracteres. `SafetyFilter`
+  (`lib/services/safety.dart`) marca pedidos de dinheiro, dados de banco,
+  senhas, links e, antes do encontro, telefone ou redes sociais. Quem envia é
+  avisado antes; quem recebe vê o alerta. O chat também não deixa enviar o
+  código do encontro.
+- **Lugar público**: o pedido diz se o ponto de encontro é público
+  (`publicPlace`); o guia vê o aviso quando não é.
+- **Encerrar por segurança**: os dois podem encerrar a qualquer momento, com o
+  motivo (`endedBy`, `endReason`), sem penalidade. A posição é apagada.
+- **SOS**: Polícia 190, SAMU 192, contatos de emergência e "Avisar contatos com
+  minha localização" (SMS para todos os contatos ou WhatsApp, com o link do
+  mapa).
+- **Link do trajeto** (`liveShares/{token}`): durante o acompanhamento, quem
+  pediu manda aos contatos um link (`/?acompanhar=token`) que abre o mapa sem
+  login. O token tem 24 caracteres aleatórios, ninguém lista a coleção, e a
+  posição sai do link quando o acompanhamento termina.
+- **Parado há muito tempo**: se a pessoa fica mais de 10 minutos no mesmo
+  lugar (25 m) durante o acompanhamento, o app pergunta "Está tudo bem?". Sem
+  resposta em 1 minuto, abre o SOS e põe o link do trajeto em alerta.
+- **Dicas de segurança** nos dois lados (`SafetyTips`).

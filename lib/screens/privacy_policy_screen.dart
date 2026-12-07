@@ -4,7 +4,7 @@ import '../widgets/common.dart';
 
 /// Versão da política aceita no cadastro (gravada em `users/{uid}`).
 /// Mude a data quando o texto mudar de forma relevante.
-const privacyPolicyVersion = '2026-12-06';
+const privacyPolicyVersion = '2026-12-07';
 
 /// E-mail do encarregado de dados (DPO). Enquanto estiver vazio, a política
 /// orienta a usar as opções do próprio aplicativo.
@@ -68,6 +68,16 @@ class PrivacyPolicyScreen extends StatelessWidget {
                 'aceitar, se você compartilhar.\n'
                 '• Pessoas que o guia acompanha: o vínculo só vale depois que '
                 'você confirma, e qualquer um dos dois pode desfazer.\n'
+                '• Encontro: as mensagens do chat ficam no pedido e são vistas '
+                'só por quem pediu, pelo guia e, em caso de denúncia, pela '
+                'equipe. Mensagens que falam de dinheiro, senhas, links ou '
+                'contatos fora do app são marcadas. O código do encontro fica '
+                'só com quem pediu. O telefone só é passado depois que o guia '
+                'confirma o código.\n'
+                '• Link do trajeto: se você enviar o link aos seus contatos, '
+                'quem tiver o link vê seu nome, o nome do guia, o destino e sua '
+                'posição até o fim do acompanhamento; depois disso a posição é '
+                'apagada do link.\n'
                 '• Contatos de emergência e destinos recentes ficam só no '
                 'aparelho.',
           ),

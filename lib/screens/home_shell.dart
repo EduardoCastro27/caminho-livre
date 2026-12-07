@@ -5,6 +5,7 @@ import '../data/queries.dart';
 import '../services/guide_service.dart';
 import '../state/app_state.dart';
 import '../widgets/common.dart';
+import '../widgets/safety_widgets.dart';
 import '../widgets/sos.dart';
 import 'guide_hub_screen.dart';
 import 'guides_screen.dart';
@@ -44,6 +45,7 @@ class HomeShell extends StatelessWidget {
                 ],
               ),
               const SosBubble(verticalFraction: .5, startOnRight: false),
+              const StillnessGuard(child: SizedBox.shrink()),
             ],
           ),
           bottomNavigationBar: Column(
