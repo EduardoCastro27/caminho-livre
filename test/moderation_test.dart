@@ -1,5 +1,5 @@
-import 'package:caminho_livre/admin/reports_section.dart';
-import 'package:caminho_livre/services/moderation.dart';
+import 'package:via_livre/admin/reports_section.dart';
+import 'package:via_livre/services/moderation.dart';
 import 'package:cloud_firestore/cloud_firestore.dart';
 import 'package:flutter_test/flutter_test.dart';
 

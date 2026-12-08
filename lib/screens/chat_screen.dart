@@ -112,7 +112,7 @@ class _ChatScreenState extends State<ChatScreen> {
           icon: const Icon(Icons.shield_rounded),
           title: const Text('Confira antes de enviar'),
           content: Text(
-            '${SafetyFilter.describe(flags)} No Caminho Livre ninguém paga '
+            '${SafetyFilter.describe(flags)} No Via Livre ninguém paga '
             'nada, e dados de banco, senhas e códigos nunca devem ser '
             'passados. A mensagem fica destacada para $_other e pode ser '
             'revista pela equipe.',
@@ -189,7 +189,7 @@ class _ChatScreenState extends State<ChatScreen> {
                       const SizedBox(width: 10),
                       Expanded(
                         child: Text(
-                          'O Caminho Livre não tem pagamento. Nunca envie '
+                          'O Via Livre não tem pagamento. Nunca envie '
                           'dinheiro, Pix, senhas ou códigos do banco.',
                           style: TextStyle(
                             color: scheme.onSecondaryContainer,

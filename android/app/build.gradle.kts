@@ -8,7 +8,7 @@ plugins {
 }
 
 android {
-    namespace = "br.com.caminholivre.app"
+    namespace = "br.com.vialivre.app"
     compileSdk = flutter.compileSdkVersion
     ndkVersion = flutter.ndkVersion
 

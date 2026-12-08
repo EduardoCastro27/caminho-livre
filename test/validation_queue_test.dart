@@ -1,6 +1,6 @@
-import 'package:caminho_livre/models/community.dart';
-import 'package:caminho_livre/models/indicator.dart';
-import 'package:caminho_livre/services/validation_queue.dart';
+import 'package:via_livre/models/community.dart';
+import 'package:via_livre/models/indicator.dart';
+import 'package:via_livre/services/validation_queue.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:latlong2/latlong.dart';
 

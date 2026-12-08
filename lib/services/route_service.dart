@@ -187,7 +187,7 @@ class RouteService {
   Map<String, String> get _headers => {
     'Accept-Language': 'pt-BR',
     // Navegadores não permitem definir o User-Agent.
-    if (!kIsWeb) 'User-Agent': 'CaminhoLivre/1.0 (br.com.caminholivre.app)',
+    if (!kIsWeb) 'User-Agent': 'ViaLivre/1.0 (br.com.vialivre.app)',
   };
 
   Future<List<Place>> search(String query, {LatLng? near}) async {

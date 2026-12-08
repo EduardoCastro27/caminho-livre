@@ -1,7 +1,7 @@
-import 'package:caminho_livre/models/community.dart';
-import 'package:caminho_livre/models/indicator.dart';
-import 'package:caminho_livre/services/geo.dart';
-import 'package:caminho_livre/services/nearby_service.dart';
+import 'package:via_livre/models/community.dart';
+import 'package:via_livre/models/indicator.dart';
+import 'package:via_livre/services/geo.dart';
+import 'package:via_livre/services/nearby_service.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:latlong2/latlong.dart';
 

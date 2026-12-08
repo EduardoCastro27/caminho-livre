@@ -1000,7 +1000,7 @@ class _HistoryTab extends StatelessWidget {
                       if (!(guide?.verified ?? false)) ...[
                         const SizedBox(height: 10),
                         Text(
-                          'A equipe do Caminho Livre confere os perfis de guia. '
+                          'A equipe do Via Livre confere os perfis de guia. '
                           'Depois disso, aparece o selo "Verificado pela equipe".',
                           style: TextStyle(
                             color: theme.colorScheme.onSurfaceVariant,

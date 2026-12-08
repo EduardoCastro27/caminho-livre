@@ -9,6 +9,7 @@ import 'package:flutter_localizations/flutter_localizations.dart';
 import 'firebase_options.dart';
 import 'screens/home_shell.dart';
 import 'screens/landing_screen.dart';
+import 'screens/opening_screen.dart';
 import 'screens/track_screen.dart';
 import 'services/feedback_service.dart';
 import 'services/outbox.dart';
@@ -50,11 +51,11 @@ Future<void> main() async {
     // Tenta de novo ao voltar para o app (o sinal pode ter voltado).
     AppLifecycleListener(onResume: () => unawaited(outbox.flush()));
   }
-  runApp(const CaminhoLivreApp());
+  runApp(const ViaLivreApp());
 }
 
-class CaminhoLivreApp extends StatelessWidget {
-  const CaminhoLivreApp({super.key});
+class ViaLivreApp extends StatelessWidget {
+  const ViaLivreApp({super.key});
 
   @override
   Widget build(BuildContext context) {
@@ -63,7 +64,7 @@ class CaminhoLivreApp extends StatelessWidget {
       listenable: state,
       builder: (context, _) {
         return MaterialApp(
-          title: 'Caminho Livre',
+          title: 'Via Livre',
           debugShowCheckedModeBanner: false,
           scaffoldMessengerKey: state.messengerKey,
           theme: AppTheme.light(),
@@ -85,7 +86,7 @@ class CaminhoLivreApp extends StatelessWidget {
               child: child!,
             );
           },
-          home: const RootGate(),
+          home: const OpeningGate(child: RootGate()),
         );
       },
     );
@@ -100,7 +101,7 @@ class TrackApp extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) => MaterialApp(
-    title: 'Caminho Livre • Trajeto',
+    title: 'Via Livre • Trajeto',
     debugShowCheckedModeBanner: false,
     theme: AppTheme.light(),
     locale: const Locale('pt', 'BR'),

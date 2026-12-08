@@ -1,4 +1,4 @@
-package br.com.caminholivre.app
+package br.com.vialivre.app
 
 import io.flutter.embedding.android.FlutterActivity
 

@@ -39,7 +39,7 @@ class PrivacyPolicyScreen extends StatelessWidget {
           const SizedBox(height: 12),
           const _Section(
             'Em resumo',
-            'O Caminho Livre usa seus dados só para mostrar caminhos acessíveis, '
+            'O Via Livre usa seus dados só para mostrar caminhos acessíveis, '
                 'avisar sobre obstáculos e ligar você a guias voluntários. Não '
                 'vendemos dados e não mostramos quem enviou cada registro.',
           ),

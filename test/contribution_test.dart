@@ -1,6 +1,6 @@
-import 'package:caminho_livre/models/community.dart';
-import 'package:caminho_livre/models/indicator.dart';
-import 'package:caminho_livre/services/voice_input_service.dart';
+import 'package:via_livre/models/community.dart';
+import 'package:via_livre/models/indicator.dart';
+import 'package:via_livre/services/voice_input_service.dart';
 import 'package:flutter_test/flutter_test.dart';
 
 void main() {

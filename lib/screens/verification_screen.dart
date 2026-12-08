@@ -266,7 +266,7 @@ class _VerificationScreenState extends State<VerificationScreen> {
       body: PageBody(
         children: [
           const Text(
-            'Para a segurança de quem é acompanhado, a equipe do Caminho Livre '
+            'Para a segurança de quem é acompanhado, a equipe do Via Livre '
             'confere quem são os guias. Envie a foto de um documento oficial '
             'com foto (RG, CNH ou outro) e uma selfie.',
           ),

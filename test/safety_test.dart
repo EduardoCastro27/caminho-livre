@@ -1,7 +1,7 @@
-import 'package:caminho_livre/services/guide_service.dart';
-import 'package:caminho_livre/services/meeting_service.dart';
-import 'package:caminho_livre/services/safety.dart';
-import 'package:caminho_livre/widgets/sos.dart';
+import 'package:via_livre/services/guide_service.dart';
+import 'package:via_livre/services/meeting_service.dart';
+import 'package:via_livre/services/safety.dart';
+import 'package:via_livre/widgets/sos.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:latlong2/latlong.dart';
 

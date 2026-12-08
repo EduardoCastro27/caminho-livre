@@ -165,7 +165,7 @@ String trustedContactsMessage({
   required String guideName,
   required String link,
 }) =>
-    '$personName está em um acompanhamento com $guideName pelo Caminho Livre. '
+    '$personName está em um acompanhamento com $guideName pelo Via Livre. '
     'Acompanhe o trajeto em tempo real: $link';
 
 /// Link do mapa para uma posição (mensagem de SOS).

@@ -1,8 +1,8 @@
-import 'package:caminho_livre/screens/privacy_policy_screen.dart';
-import 'package:caminho_livre/screens/profile_screen.dart';
-import 'package:caminho_livre/screens/register_basic_screen.dart';
-import 'package:caminho_livre/state/app_state.dart';
-import 'package:caminho_livre/theme/app_theme.dart';
+import 'package:via_livre/screens/privacy_policy_screen.dart';
+import 'package:via_livre/screens/profile_screen.dart';
+import 'package:via_livre/screens/register_basic_screen.dart';
+import 'package:via_livre/state/app_state.dart';
+import 'package:via_livre/theme/app_theme.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:shared_preferences/shared_preferences.dart';

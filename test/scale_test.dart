@@ -1,11 +1,11 @@
 import 'dart:math' as math;
 
-import 'package:caminho_livre/models/community.dart';
-import 'package:caminho_livre/models/indicator.dart';
-import 'package:caminho_livre/services/city_report.dart';
-import 'package:caminho_livre/services/duplicate_service.dart';
-import 'package:caminho_livre/services/geohash.dart';
-import 'package:caminho_livre/widgets/contribution.dart';
+import 'package:via_livre/models/community.dart';
+import 'package:via_livre/models/indicator.dart';
+import 'package:via_livre/services/city_report.dart';
+import 'package:via_livre/services/duplicate_service.dart';
+import 'package:via_livre/services/geohash.dart';
+import 'package:via_livre/widgets/contribution.dart';
 import 'package:cloud_firestore/cloud_firestore.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:latlong2/latlong.dart';

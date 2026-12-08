@@ -29,7 +29,7 @@ class AdminPortalApp extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     return MaterialApp(
-      title: 'Caminho Livre — Administração',
+      title: 'Via Livre — Administração',
       debugShowCheckedModeBanner: false,
       theme: ThemeData(
         colorScheme: ColorScheme.fromSeed(
@@ -155,7 +155,7 @@ class _AdminLoginScreenState extends State<AdminLoginScreen> {
                   const Icon(Icons.admin_panel_settings_rounded, size: 52),
                   const SizedBox(height: 16),
                   Text(
-                    'Caminho Livre',
+                    'Via Livre',
                     textAlign: TextAlign.center,
                     style: Theme.of(context).textTheme.headlineSmall
                         ?.copyWith(fontWeight: FontWeight.w800),
@@ -244,7 +244,7 @@ class AdminDashboardScreen extends StatelessWidget {
   Widget build(BuildContext context) {
     return Scaffold(
       appBar: AppBar(
-        title: const Text('Caminho Livre — Administração'),
+        title: const Text('Via Livre — Administração'),
         actions: [
           IconButton(
             tooltip: 'Sair',

@@ -81,7 +81,7 @@ class SafetyTips {
   SafetyTips._();
 
   static const forEveryone = [
-    'O Caminho Livre não tem pagamento. Ninguém deve pedir ou aceitar '
+    'O Via Livre não tem pagamento. Ninguém deve pedir ou aceitar '
         'dinheiro, Pix, senhas ou objetos.',
     'Combine o encontro em um lugar público e movimentado.',
     'Converse pelo chat do app. Telefone só depois do encontro confirmado.',

@@ -1,11 +1,11 @@
 import 'dart:convert';
 
-import 'package:caminho_livre/models/community.dart';
-import 'package:caminho_livre/models/indicator.dart';
-import 'package:caminho_livre/models/user_profile.dart';
-import 'package:caminho_livre/services/geo.dart';
-import 'package:caminho_livre/services/outbox.dart';
-import 'package:caminho_livre/services/route_service.dart';
+import 'package:via_livre/models/community.dart';
+import 'package:via_livre/models/indicator.dart';
+import 'package:via_livre/models/user_profile.dart';
+import 'package:via_livre/services/geo.dart';
+import 'package:via_livre/services/outbox.dart';
+import 'package:via_livre/services/route_service.dart';
 import 'package:cloud_firestore/cloud_firestore.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:http/http.dart' as http;

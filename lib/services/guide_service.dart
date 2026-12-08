@@ -131,7 +131,7 @@ class GuideInfo {
   final List<String> skills;
   final bool active;
 
-  /// Conferido pela equipe do Caminho Livre no portal.
+  /// Conferido pela equipe do Via Livre no portal.
   final bool verified;
   final DateTime? since;
   final int ratingSum;

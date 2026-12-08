@@ -1,7 +1,7 @@
-import 'package:caminho_livre/screens/contribution_details_screen.dart';
-import 'package:caminho_livre/screens/route_recording_screen.dart';
-import 'package:caminho_livre/state/app_state.dart';
-import 'package:caminho_livre/theme/app_theme.dart';
+import 'package:via_livre/screens/contribution_details_screen.dart';
+import 'package:via_livre/screens/route_recording_screen.dart';
+import 'package:via_livre/state/app_state.dart';
+import 'package:via_livre/theme/app_theme.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:latlong2/latlong.dart';

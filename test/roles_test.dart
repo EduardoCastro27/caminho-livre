@@ -1,6 +1,6 @@
-import 'package:caminho_livre/models/user_profile.dart';
-import 'package:caminho_livre/services/guide_service.dart';
-import 'package:caminho_livre/widgets/guide_widgets.dart';
+import 'package:via_livre/models/user_profile.dart';
+import 'package:via_livre/services/guide_service.dart';
+import 'package:via_livre/widgets/guide_widgets.dart';
 import 'package:cloud_firestore/cloud_firestore.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';

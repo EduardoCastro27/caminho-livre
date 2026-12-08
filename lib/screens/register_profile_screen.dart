@@ -124,7 +124,7 @@ class _RegisterProfileScreenState extends State<RegisterProfileScreen> {
           ),
           const SizedBox(height: 28),
 
-          const SectionTitle('Como deseja usar o Caminho Livre?'),
+          const SectionTitle('Como deseja usar o Via Livre?'),
           RadioGroup<UsageMode>(
             groupValue: _draft.usageMode,
             onChanged: (v) {

@@ -1,4 +1,4 @@
-# Caminho Livre
+# Via Livre
 
 GPS assistivo e colaborativo para pessoas com deficiência ou mobilidade reduzida
 e para quem quer ajudá-las. Mostra, antes e durante o trajeto, como estão as
@@ -40,7 +40,6 @@ pontilhada), para não depender só da cor.
 ## Comandos
 
 ```powershell
-cd D:\Desenvolvimento\projetos\caminho_livre
 flutter pub get
 flutter analyze
 flutter test

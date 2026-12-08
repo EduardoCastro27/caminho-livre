@@ -79,7 +79,11 @@ class Outbox extends ChangeNotifier {
 
   static final Outbox instance = Outbox._();
 
-  static const _key = 'caminho_livre_outbox_v1';
+  static const _key = 'via_livre_outbox_v1';
+
+  /// Chave usada antes da troca de nome: lida uma vez para não perder
+  /// registros que ainda não foram enviados.
+  static const _legacyKey = 'caminho_livre_outbox_v1';
 
   /// Limite de itens guardados (fotos ocupam espaço no aparelho).
   static const maxItems = 15;
@@ -98,7 +102,7 @@ class Outbox extends ChangeNotifier {
   Future<void> load() async {
     try {
       final prefs = await SharedPreferences.getInstance();
-      final raw = prefs.getString(_key);
+      final raw = prefs.getString(_key) ?? prefs.getString(_legacyKey);
       if (raw != null) {
         _items = (jsonDecode(raw) as List<dynamic>)
             .map(PendingRecord.fromJson)

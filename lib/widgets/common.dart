@@ -45,7 +45,7 @@ class BrandTitle extends StatelessWidget {
           const BrandMark(size: 40),
           const SizedBox(width: 10),
           Text(
-            'Caminho Livre',
+            'Via Livre',
             style: Theme.of(context).textTheme.titleLarge
                 ?.copyWith(fontWeight: FontWeight.w800),
           ),

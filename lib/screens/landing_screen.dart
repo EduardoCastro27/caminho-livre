@@ -253,7 +253,7 @@ class LandingScreen extends StatelessWidget {
           const _Gap(),
 
           // 6. Para quem é
-          const SectionTitle('Para quem é o Caminho Livre'),
+          const SectionTitle('Para quem é o Via Livre'),
           Wrap(
             spacing: 10,
             runSpacing: 10,

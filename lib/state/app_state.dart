@@ -25,7 +25,11 @@ class AppState extends ChangeNotifier {
 
   static final AppState instance = AppState._();
 
-  static const _storageKey = 'caminho_livre_state_v2';
+  static const _storageKey = 'via_livre_state_v2';
+
+  /// Chave usada antes da troca de nome: lida uma vez para não perder as
+  /// preferências e os contatos de emergência guardados no aparelho.
+  static const _legacyStorageKey = 'caminho_livre_state_v2';
 
   final messengerKey = GlobalKey<ScaffoldMessengerState>();
 
@@ -74,7 +78,8 @@ class AppState extends ChangeNotifier {
 
   Future<void> load() async {
     _prefs = await SharedPreferences.getInstance();
-    final raw = _prefs!.getString(_storageKey);
+    final raw =
+        _prefs!.getString(_storageKey) ?? _prefs!.getString(_legacyStorageKey);
     if (raw != null) {
       try {
         final json = jsonDecode(raw) as Map<String, dynamic>;

@@ -1,5 +1,5 @@
-import 'package:caminho_livre/services/guide_service.dart';
-import 'package:caminho_livre/services/nearby_service.dart';
+import 'package:via_livre/services/guide_service.dart';
+import 'package:via_livre/services/nearby_service.dart';
 import 'package:cloud_firestore/cloud_firestore.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:latlong2/latlong.dart';

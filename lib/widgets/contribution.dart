@@ -271,7 +271,7 @@ class FreshnessInfo extends StatelessWidget {
                 const SizedBox(width: 6),
                 Expanded(
                   child: Text(
-                    'Validado pela equipe do Caminho Livre.',
+                    'Validado pela equipe do Via Livre.',
                     style: TextStyle(
                       color: scheme.primary,
                       fontWeight: FontWeight.w700,

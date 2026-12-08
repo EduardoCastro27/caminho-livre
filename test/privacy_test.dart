@@ -1,5 +1,5 @@
-import 'package:caminho_livre/models/user_profile.dart';
-import 'package:caminho_livre/services/account_service.dart';
+import 'package:via_livre/models/user_profile.dart';
+import 'package:via_livre/services/account_service.dart';
 import 'package:flutter_test/flutter_test.dart';
 
 void main() {

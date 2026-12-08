@@ -1,4 +1,4 @@
-name: caminho_livre
+name: via_livre
 description: "GPS assistivo e colaborativo de acessibilidade urbana."
 # The following line prevents the package from being accidentally published to
 # pub.dev using `flutter pub publish`. This is preferred for private packages.

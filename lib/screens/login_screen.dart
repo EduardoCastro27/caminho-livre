@@ -147,7 +147,7 @@ class _LoginScreenState extends State<LoginScreen> {
             const SizedBox(height: 8),
             FilledButton(
               onPressed: _loading ? null : _submit,
-              child: Text(_loading ? 'Entrando...' : 'Entrar no Caminho Livre'),
+              child: Text(_loading ? 'Entrando...' : 'Entrar no Via Livre'),
             ),
             const SizedBox(height: 32),
             const Divider(),

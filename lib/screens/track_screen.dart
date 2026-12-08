@@ -39,7 +39,7 @@ class _TrackScreenState extends State<TrackScreen> {
   Widget build(BuildContext context) {
     final scheme = Theme.of(context).colorScheme;
     return Scaffold(
-      appBar: AppBar(title: const Text('Caminho Livre • Trajeto')),
+      appBar: AppBar(title: const Text('Via Livre • Trajeto')),
       body: StreamBuilder<DocumentSnapshot<Map<String, dynamic>>>(
         stream: _doc,
         builder: (context, snap) {

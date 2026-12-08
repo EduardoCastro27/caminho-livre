@@ -7,7 +7,7 @@ import '../models/community.dart';
 import '../models/indicator.dart';
 import '../services/route_service.dart';
 
-const osmUserAgent = 'br.com.caminholivre.app';
+const osmUserAgent = 'br.com.vialivre.app';
 
 TileLayer osmTiles() => TileLayer(
   urlTemplate: ServicesConfig.tileUrl,

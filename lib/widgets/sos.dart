@@ -32,7 +32,7 @@ Future<String> sosMessage() async {
   final here = await LocationService.current();
   final token = LocationShare.instance.liveToken;
   return [
-    '${state.displayName} pediu ajuda pelo Caminho Livre.',
+    '${state.displayName} pediu ajuda pelo Via Livre.',
     if (here.latLng != null) 'Localização: ${mapsLink(here.latLng!)}',
     if (token != null) 'Trajeto em tempo real: ${LiveShare.linkFor(token)}',
   ].join(' ');

@@ -74,7 +74,7 @@ class LocationService {
             distanceFilter: distanceFilter,
             intervalDuration: const Duration(seconds: 2),
             foregroundNotificationConfig: ForegroundNotificationConfig(
-              notificationTitle: 'Caminho Livre',
+              notificationTitle: 'Via Livre',
               notificationText: background,
               notificationChannelName: 'Gravação e navegação',
               enableWakeLock: true,

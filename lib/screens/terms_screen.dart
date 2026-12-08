@@ -14,7 +14,7 @@ class TermsScreen extends StatelessWidget {
 
   static const _sections = [
     (
-      'O que é o Caminho Livre',
+      'O que é o Via Livre',
       'Um mapa colaborativo de acessibilidade e um espaço para conectar quem '
           'precisa de apoio para se deslocar com guias voluntários. O app '
           'aproxima as pessoas; não contrata, não emprega e não paga guias, e '
