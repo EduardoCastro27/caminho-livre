@@ -1,6 +1,9 @@
+import 'dart:typed_data';
+
 import 'package:cloud_firestore/cloud_firestore.dart';
 import 'package:flutter/material.dart';
 
+import '../services/profile_service.dart';
 import '../services/verification.dart';
 
 /// Verificações de identidade enviadas pelos guias: a equipe compara o
@@ -14,6 +17,7 @@ class VerificationsSection extends StatelessWidget {
     String uid,
     String name, {
     required bool approve,
+    bool photoMatches = false,
   }) async {
     var note = '';
     if (!approve) {
@@ -48,12 +52,18 @@ class VerificationsSection extends StatelessWidget {
     if (!context.mounted) return;
     final messenger = ScaffoldMessenger.of(context);
     try {
-      await Verification.decide(uid: uid, approve: approve, note: note);
+      await Verification.decide(
+        uid: uid,
+        approve: approve,
+        note: note,
+        photoMatches: photoMatches,
+      );
       messenger.showSnackBar(
         SnackBar(
           content: Text(
             approve
-                ? '$name verificado. As fotos foram apagadas.'
+                ? '$name verificado${photoMatches ? ', com a foto de perfil conferida' : ''}. '
+                      'O documento e a selfie foram apagados.'
                 : 'Verificação recusada. As fotos foram apagadas.',
           ),
         ),
@@ -97,8 +107,9 @@ class VerificationsSection extends StatelessWidget {
                   docs.isEmpty
                       ? 'Nenhuma verificação aguardando.'
                       : '${docs.length} ${docs.length == 1 ? 'guia aguarda' : 'guias aguardam'}. '
-                            'Confira se o rosto da selfie é o do documento e se '
-                            'o nome bate com o cadastro.',
+                            'Confira se o rosto da selfie é o do documento, se '
+                            'o nome bate com o cadastro e, se houver foto de '
+                            'perfil, se é a mesma pessoa.',
                 ),
                 if (snap.hasError)
                   const Text('Não foi possível carregar as verificações.'),
@@ -109,28 +120,77 @@ class VerificationsSection extends StatelessWidget {
                     style: const TextStyle(fontWeight: FontWeight.w800),
                   ),
                   const SizedBox(height: 8),
-                  Wrap(
-                    spacing: 12,
-                    runSpacing: 12,
-                    children: [
-                      for (final kind in Verification.kinds)
-                        _Photo(uid: d.id, kind: kind),
-                    ],
+                  FutureBuilder(
+                    future: ProfileService.loadPhoto(d.id),
+                    builder: (context, profile) => Column(
+                      crossAxisAlignment: CrossAxisAlignment.stretch,
+                      children: [
+                        Wrap(
+                          spacing: 12,
+                          runSpacing: 12,
+                          children: [
+                            for (final kind in Verification.kinds)
+                              _Photo(uid: d.id, kind: kind),
+                            _Frame(
+                              title: 'Foto de perfil',
+                              loading:
+                                  profile.connectionState !=
+                                  ConnectionState.done,
+                              bytes: profile.data,
+                              empty: 'Sem foto de perfil.',
+                            ),
+                          ],
+                        ),
+                        const SizedBox(height: 8),
+                        Wrap(
+                          spacing: 8,
+                          runSpacing: 8,
+                          children: [
+                            if (profile.data != null)
+                              FilledButton.icon(
+                                onPressed: () => _decide(
+                                  context,
+                                  d.id,
+                                  d.data()['name'] as String? ?? 'Guia',
+                                  approve: true,
+                                  photoMatches: true,
+                                ),
+                                icon: const Icon(Icons.verified_rounded),
+                                label: const Text(
+                                  'Aprovar: foto de perfil confere',
+                                ),
+                              ),
+                            if (profile.data == null)
+                              FilledButton.icon(
+                                onPressed: () => _decide(
+                                  context,
+                                  d.id,
+                                  d.data()['name'] as String? ?? 'Guia',
+                                  approve: true,
+                                ),
+                                icon: const Icon(Icons.badge_rounded),
+                                label: const Text('Aprovar e dar o selo'),
+                              )
+                            else
+                              OutlinedButton.icon(
+                                onPressed: () => _decide(
+                                  context,
+                                  d.id,
+                                  d.data()['name'] as String? ?? 'Guia',
+                                  approve: true,
+                                ),
+                                icon: const Icon(Icons.badge_rounded),
+                                label: const Text('Aprovar só a identidade'),
+                              ),
+                          ],
+                        ),
+                      ],
+                    ),
                   ),
                   const SizedBox(height: 8),
                   Wrap(
                     spacing: 8,
                     children: [
-                      FilledButton.icon(
-                        onPressed: () => _decide(
-                          context,
-                          d.id,
-                          d.data()['name'] as String? ?? 'Guia',
-                          approve: true,
-                        ),
-                        icon: const Icon(Icons.verified_rounded),
-                        label: const Text('Aprovar e dar o selo'),
-                      ),
                       OutlinedButton(
                         onPressed: () => _decide(
                           context,
@@ -150,6 +210,43 @@ class VerificationsSection extends StatelessWidget {
       ),
     );
   }
+}
+
+/// Uma imagem para comparar, com título.
+class _Frame extends StatelessWidget {
+  const _Frame({
+    required this.title,
+    required this.loading,
+    required this.bytes,
+    required this.empty,
+  });
+
+  final String title;
+  final bool loading;
+  final Uint8List? bytes;
+  final String empty;
+
+  @override
+  Widget build(BuildContext context) => Column(
+    crossAxisAlignment: CrossAxisAlignment.start,
+    children: [
+      Text(title),
+      const SizedBox(height: 4),
+      SizedBox(
+        width: 320,
+        height: 220,
+        child: bytes != null
+            ? InteractiveViewer(
+                child: Image.memory(bytes!, fit: BoxFit.contain),
+              )
+            : Center(
+                child: loading
+                    ? const CircularProgressIndicator()
+                    : Text(empty),
+              ),
+      ),
+    ],
+  );
 }
 
 class _Photo extends StatelessWidget {

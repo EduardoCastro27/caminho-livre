@@ -19,16 +19,49 @@ class VerificationCard extends StatelessWidget {
     final scheme = Theme.of(context).colorScheme;
     final uid = AppState.instance.user!.uid;
     if (guide?.verified ?? false) {
+      final photoOk = guide!.photoVerified;
       return Card(
         color: scheme.secondaryContainer,
-        child: const ListTile(
-          minTileHeight: 64,
-          leading: Icon(Icons.verified_rounded),
-          title: Text(
-            'Identidade verificada pela equipe',
-            style: TextStyle(fontWeight: FontWeight.w800),
-          ),
-          subtitle: Text('Quem pede ajuda vê o selo no seu perfil.'),
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          children: [
+            ListTile(
+              minTileHeight: 64,
+              leading: const Icon(Icons.verified_rounded),
+              title: Text(
+                photoOk
+                    ? 'Identidade e foto verificadas pela equipe'
+                    : 'Identidade verificada pela equipe',
+                style: const TextStyle(fontWeight: FontWeight.w800),
+              ),
+              subtitle: Text(
+                photoOk
+                    ? 'Quem pede ajuda vê o selo no seu perfil.'
+                    : 'Para o selo de confiança, a equipe também compara sua '
+                          'foto de perfil com uma selfie.',
+              ),
+            ),
+            if (!photoOk)
+              Padding(
+                padding: const EdgeInsets.fromLTRB(16, 0, 16, 12),
+                child: Align(
+                  alignment: Alignment.centerLeft,
+                  child: StreamBuilder<VerificationInfo>(
+                    stream: Verification.of(uid),
+                    builder: (context, snap) => snap.data?.sent == true
+                        ? const Text('Selfie em análise.')
+                        : OutlinedButton.icon(
+                            onPressed: () =>
+                                VerificationScreen.open(context, guide),
+                            icon: const Icon(Icons.face_rounded),
+                            label: const Text(
+                              'Enviar selfie para conferir a foto',
+                            ),
+                          ),
+                  ),
+                ),
+              ),
+          ],
         ),
       );
     }
@@ -48,6 +81,12 @@ class VerificationCard extends StatelessWidget {
                 info.note.isEmpty
                     ? 'Envie fotos mais nítidas do documento e do rosto.'
                     : 'Motivo: ${info.note}',
+              )
+            : info.approved
+            ? (
+                'Verifique de novo',
+                'Seu nome mudou. Envie um documento com o nome novo e uma '
+                    'selfie para voltar a ficar disponível.',
               )
             : (
                 'Verifique sua identidade',
@@ -168,7 +207,7 @@ class _VerificationScreenState extends State<VerificationScreen> {
       // O selo vai no perfil de guia, que precisa existir (indisponível).
       if (widget.guide == null) {
         await FirebaseFirestore.instance.collection('guides').doc(uid).set({
-          'name': state.displayName,
+          'name': state.publicName,
           'region': '',
           'availability': '',
           'notes': '',

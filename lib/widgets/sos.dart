@@ -26,6 +26,24 @@ Uri smsUri(List<String> numbers, String body) {
 Uri whatsappUri(String body) =>
     Uri.parse('https://wa.me/?text=${Uri.encodeComponent(body)}');
 
+/// WhatsApp direto para um número. Números brasileiros sem o código do
+/// país ganham o 55.
+Uri whatsappToUri(String dialNumber, String body) {
+  var digits = dialNumber.replaceAll(RegExp(r'\D'), '');
+  if (!dialNumber.startsWith('+') &&
+      digits.length >= 10 &&
+      digits.length <= 11) {
+    digits = '55$digits';
+  }
+  return Uri.parse('https://wa.me/$digits?text=${Uri.encodeComponent(body)}');
+}
+
+/// Mensagem de teste para um contato de emergência.
+String contactTestMessage(String userName) =>
+    'Teste do Via Livre: $userName cadastrou você como contato de emergência. '
+    'Em um pedido de socorro de verdade, você recebe uma mensagem com a '
+    'localização. Não precisa fazer nada agora.';
+
 /// Mensagem de socorro com a posição atual (e o link do trajeto, se houver).
 Future<String> sosMessage() async {
   final state = AppState.instance;

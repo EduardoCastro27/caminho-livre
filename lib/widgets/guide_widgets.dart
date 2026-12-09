@@ -105,7 +105,7 @@ class RatingStars extends StatelessWidget {
 }
 
 /// Selo "Verificado pela equipe".
-/// Guia verificado com muitas avaliações boas.
+/// Guia verificado, com a foto conferida e muitas avaliações boas.
 class TrustedBadge extends StatelessWidget {
   const TrustedBadge({super.key});
 
@@ -264,16 +264,21 @@ class GuideProfileCard extends StatelessWidget {
                         ),
                       ],
                       const SizedBox(height: 4),
-                      Wrap(
-                        spacing: 6,
-                        crossAxisAlignment: WrapCrossAlignment.center,
-                        children: [
-                          // O texto ao lado já diz a nota.
-                          if (avg != null)
-                            ExcludeSemantics(child: RatingStars(avg, size: 18)),
-                          Text(guide.ratingLabel),
-                        ],
-                      ),
+                      if (guide.hideRatings && !isMe)
+                        const Text('Avaliações não exibidas pelo guia')
+                      else
+                        Wrap(
+                          spacing: 6,
+                          crossAxisAlignment: WrapCrossAlignment.center,
+                          children: [
+                            // O texto ao lado já diz a nota.
+                            if (avg != null)
+                              ExcludeSemantics(
+                                child: RatingStars(avg, size: 18),
+                              ),
+                            Text(guide.ratingLabel),
+                          ],
+                        ),
                     ],
                   ),
                 ),
@@ -285,9 +290,10 @@ class GuideProfileCard extends StatelessWidget {
                 'Distância: ${distanceAndEta(distance!)}',
                 style: const TextStyle(fontWeight: FontWeight.w700),
               ),
-            Text(
-              'Região: ${guide.region.isEmpty ? 'não informada' : guide.region}',
-            ),
+            if (!guide.hideRegion || isMe)
+              Text(
+                'Região: ${guide.region.isEmpty ? 'não informada' : guide.region}',
+              ),
             Text(
               'Horários: ${guide.availability.isEmpty ? 'a combinar' : guide.availability}',
             ),

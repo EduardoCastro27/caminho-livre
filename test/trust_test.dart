@@ -4,19 +4,36 @@ import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 
 void main() {
-  GuideInfo g({bool verified = true, int count = 0, int sum = 0}) =>
-      GuideInfo.fromMap('g', {
-        'name': 'Ana',
-        'verified': verified,
-        'ratingCount': count,
-        'ratingSum': sum,
-      });
+  GuideInfo g({
+    bool verified = true,
+    bool photo = true,
+    int count = 0,
+    int sum = 0,
+  }) => GuideInfo.fromMap('g', {
+    'name': 'Ana',
+    'verified': verified,
+    'photoVerified': photo,
+    'ratingCount': count,
+    'ratingSum': sum,
+  });
 
-  test('guia confiável: verificado, 5 avaliações e média 4,5', () {
+  test('guia confiável: verificado, foto conferida, 5 avaliações e 4,5', () {
     expect(g(count: 5, sum: 23).trusted, isTrue);
     expect(g(count: 5, sum: 22).trusted, isFalse);
     expect(g(count: 4, sum: 20).trusted, isFalse);
     expect(g(verified: false, count: 10, sum: 50).trusted, isFalse);
+    expect(g(photo: false, count: 10, sum: 50).trusted, isFalse);
+  });
+
+  test('escolhas do cartão vêm do documento do guia', () {
+    final info = GuideInfo.fromMap('g', {
+      'name': 'Ana',
+      'hideRatings': true,
+      'hideRegion': true,
+    });
+    expect(info.hideRatings, isTrue);
+    expect(info.hideRegion, isTrue);
+    expect(g().hideRatings, isFalse);
   });
 
   test('guia novo até 3 avaliações', () {

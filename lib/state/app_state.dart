@@ -76,6 +76,12 @@ class AppState extends ChangeNotifier {
     return isRegistered ? 'Usuário' : 'Visitante';
   }
 
+  /// Nome que as outras pessoas veem: o nome social, se houver.
+  String get publicName {
+    final nickname = profile.nickname.trim();
+    return nickname.isNotEmpty ? nickname : displayName;
+  }
+
   Future<void> load() async {
     _prefs = await SharedPreferences.getInstance();
     final raw =
@@ -187,6 +193,18 @@ class AppState extends ChangeNotifier {
           .doc(uid)
           .get();
       final data = snap.data();
+      // E-mail trocado pelo link de confirmação: a conta passa a mostrar o
+      // novo.
+      final email = user?.email;
+      if (data != null && email != null && data['email'] != email) {
+        unawaited(
+          FirebaseFirestore.instance
+              .collection('users')
+              .doc(uid)
+              .set({'email': email}, SetOptions(merge: true))
+              .catchError((_) {}),
+        );
+      }
       final hasProfile =
           data != null &&
           (data.containsKey('usageMode') ||
@@ -215,11 +233,20 @@ class AppState extends ChangeNotifier {
     }
   }
 
-  Future<void> _pushRemoteProfile() async {
+  /// Envia o perfil. Nome, nome social e telefone só vão com [identity]
+  /// (no cadastro); depois mudam pela tela "Nome e contatos", que grava o
+  /// histórico junto (ver `ProfileService`).
+  Future<void> _pushRemoteProfile({bool identity = false}) async {
     if (!isRegistered) return;
+    final data = profile.toFirestore();
+    if (!identity) {
+      for (final key in UserProfile.identityKeys) {
+        data.remove(key);
+      }
+    }
     try {
       await FirebaseFirestore.instance.collection('users').doc(user!.uid).set({
-        ...profile.toFirestore(),
+        ...data,
         // Sem consentimento, apaga da conta o que tiver sido salvo antes.
         if (!profile.healthConsent)
           for (final key in UserProfile.sensitiveKeys) key: FieldValue.delete(),
@@ -352,7 +379,24 @@ class AppState extends ChangeNotifier {
     profile = next;
     notifyListeners();
     await _persist();
-    await _pushRemoteProfile();
+    await _pushRemoteProfile(identity: true);
+  }
+
+  /// Nome, nome social ou telefone já gravados na conta pelo
+  /// `ProfileService`: só atualiza o aparelho.
+  void applyIdentity({String? name, String? nickname, String? phone}) {
+    profile = profile.copyWith(name: name, nickname: nickname, phone: phone);
+    _changed(sync: false);
+  }
+
+  /// Registra que a mensagem de teste foi enviada ao contato.
+  void markContactTested(String id) {
+    final now = DateTime.now();
+    contacts = [
+      for (final c in contacts)
+        if (c.id == id) c.markTested(now) else c,
+    ];
+    _changed(sync: false);
   }
 
   // ------------------------------------------------------------ perfis

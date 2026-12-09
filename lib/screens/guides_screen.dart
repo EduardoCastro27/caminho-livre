@@ -8,10 +8,12 @@ import '../services/guide_finder.dart';
 import '../services/guide_service.dart';
 import '../services/location_share.dart';
 import '../services/meeting_service.dart';
+import '../services/profile_service.dart';
 import '../state/app_state.dart';
 import '../widgets/common.dart';
 import '../widgets/guide_widgets.dart';
 import '../widgets/moderation_widgets.dart';
+import '../widgets/profile_photo.dart';
 import '../widgets/safety_widgets.dart';
 import 'chat_screen.dart';
 
@@ -343,22 +345,34 @@ class _RequestTabState extends State<_RequestTab> {
     setState(() => _sending = true);
     try {
       final d = match.distance;
-      await FirebaseFirestore.instance.collection('guideRequests').add({
-        'requesterId': state.user!.uid,
-        'requesterName': state.displayName,
-        'requesterProfile': state.profile.summary,
-        'publicPlace': _publicPlace,
-        'guideId': match.guide.id,
-        'guideName': match.guide.name,
-        'origin': _origin.text.trim(),
-        'destination': _destination.text.trim(),
-        'schedule': _schedule.text.trim(),
-        'notes': _notes.text.trim(),
-        // Só a distância aproximada: a posição vai depois do aceite.
-        if (d != null) 'approxDistance': (d / 50).round() * 50,
-        'status': 'pendente',
-        'createdAt': FieldValue.serverTimestamp(),
-      });
+      final visibility = state.profile.visibility;
+      final ref = await FirebaseFirestore.instance
+          .collection('guideRequests')
+          .add({
+            'requesterId': state.user!.uid,
+            'requesterName': state.publicName,
+            'requesterProfile': visibility.needs ? state.profile.summary : '',
+            'publicPlace': _publicPlace,
+            'guideId': match.guide.id,
+            'guideName': match.guide.name,
+            'origin': _origin.text.trim(),
+            'destination': _destination.text.trim(),
+            'schedule': _schedule.text.trim(),
+            'notes': _notes.text.trim(),
+            // Só a distância aproximada: a posição vai depois do aceite.
+            if (d != null) 'approxDistance': (d / 50).round() * 50,
+            'status': 'pendente',
+            'createdAt': FieldValue.serverTimestamp(),
+          });
+      // A foto vai junto, mas o guia só vê depois de aceitar.
+      if (visibility.photo) {
+        unawaited(
+          ProfileService.shareWith(
+            GuideRequest(id: ref.id, status: 'pendente'),
+            state.user!.uid,
+          ),
+        );
+      }
       state.announce(
         'Pedido enviado para ${match.guide.name}. Você será avisado aqui '
         'quando houver resposta.',
@@ -611,14 +625,14 @@ class _OpenRequestCardState extends State<_OpenRequestCard> {
               children: [
                 Row(
                   children: [
-                    Icon(
-                      r.inProgress
-                          ? Icons.directions_walk_rounded
-                          : r.accepted
-                          ? Icons.check_circle_rounded
-                          : Icons.hourglass_top_rounded,
-                      color: scheme.primary,
-                    ),
+                    if (r.active)
+                      RequestPhoto(
+                        request: r,
+                        personId: r.guideId,
+                        name: r.guideName,
+                      )
+                    else
+                      Icon(Icons.hourglass_top_rounded, color: scheme.primary),
                     const SizedBox(width: 8),
                     Expanded(
                       child: Text(

@@ -8,16 +8,22 @@ import '../data/queries.dart';
 import '../models/user_profile.dart';
 import '../services/account_service.dart';
 import '../services/feedback_service.dart';
+import '../services/file_export.dart';
 import '../state/app_state.dart';
 import '../widgets/common.dart';
 import '../widgets/contribution.dart';
 import '../widgets/email_check.dart';
 import '../widgets/guide_widgets.dart';
 import '../widgets/moderation_widgets.dart';
+import '../widgets/profile_completeness_card.dart';
+import '../widgets/profile_photo.dart';
 import '../widgets/safety_widgets.dart';
+import 'account_details_screen.dart';
 import 'emergency_contacts_screen.dart';
 import 'login_screen.dart';
+import 'my_data_screen.dart';
 import 'privacy_policy_screen.dart';
+import 'public_profile_screen.dart';
 import 'register_profile_screen.dart';
 import 'terms_screen.dart';
 
@@ -42,6 +48,7 @@ class ProfileScreen extends StatelessWidget {
           final f = p.feedback;
           return PageBody(
             children: [
+              if (state.isRegistered) RecentChangesNotice(uid: state.user!.uid),
               // Identidade
               Card(
                 child: Padding(
@@ -51,21 +58,42 @@ class ProfileScreen extends StatelessWidget {
                     children: [
                       Row(
                         children: [
-                          GradientAvatar(
-                            radius: 32,
-                            child: const Icon(Icons.person_rounded, size: 36),
-                          ),
+                          if (state.isRegistered)
+                            Semantics(
+                              button: true,
+                              label: 'Foto de perfil. Toque para trocar.',
+                              child: ExcludeSemantics(
+                                child: InkWell(
+                                  customBorder: const CircleBorder(),
+                                  onTap: () => ProfilePhotoScreen.open(context),
+                                  child: const MyPhotoAvatar(radius: 32),
+                                ),
+                              ),
+                            )
+                          else
+                            GradientAvatar(
+                              radius: 32,
+                              child: const Icon(Icons.person_rounded, size: 36),
+                            ),
                           const SizedBox(width: 14),
                           Expanded(
                             child: Column(
                               crossAxisAlignment: CrossAxisAlignment.start,
                               children: [
                                 Text(
-                                  state.displayName,
+                                  state.publicName,
                                   style: theme.textTheme.titleLarge?.copyWith(
                                     fontWeight: FontWeight.w800,
                                   ),
                                 ),
+                                if (p.nickname.trim().isNotEmpty)
+                                  Text(
+                                    'Nome completo: ${state.displayName} '
+                                    '(só a equipe vê)',
+                                    style: TextStyle(
+                                      color: scheme.onSurfaceVariant,
+                                    ),
+                                  ),
                                 Text(
                                   state.isGuideMode
                                       ? 'Guia voluntário'
@@ -85,6 +113,41 @@ class ProfileScreen extends StatelessWidget {
                         ],
                       ),
                       const SizedBox(height: 14),
+                      if (state.isRegistered) ...[
+                        Wrap(
+                          spacing: 8,
+                          runSpacing: 8,
+                          children: [
+                            FilledButton.tonalIcon(
+                              style: FilledButton.styleFrom(
+                                minimumSize: const Size(0, 48),
+                              ),
+                              onPressed: () => ProfilePhotoScreen.open(context),
+                              icon: const Icon(Icons.add_a_photo_rounded),
+                              label: const Text('Foto de perfil'),
+                            ),
+                            FilledButton.tonalIcon(
+                              style: FilledButton.styleFrom(
+                                minimumSize: const Size(0, 48),
+                              ),
+                              onPressed: () =>
+                                  AccountDetailsScreen.open(context),
+                              icon: const Icon(Icons.badge_rounded),
+                              label: const Text('Nome e contatos'),
+                            ),
+                            FilledButton.tonalIcon(
+                              style: FilledButton.styleFrom(
+                                minimumSize: const Size(0, 48),
+                              ),
+                              onPressed: () =>
+                                  PublicProfileScreen.open(context),
+                              icon: const Icon(Icons.visibility_rounded),
+                              label: const Text('O que os outros veem'),
+                            ),
+                          ],
+                        ),
+                        const SizedBox(height: 8),
+                      ],
                       OutlinedButton.icon(
                         onPressed: () => Navigator.of(context).push(
                           MaterialPageRoute<void>(
@@ -104,6 +167,8 @@ class ProfileScreen extends StatelessWidget {
               ),
               const SizedBox(height: 12),
               if (state.isRegistered) ...[
+                const ProfileCompletenessCard(),
+                const SizedBox(height: 12),
                 const _UsageModeCard(),
                 const SizedBox(height: 12),
               ],
@@ -261,7 +326,8 @@ class ProfileScreen extends StatelessWidget {
                       title: const Text('Contatos de emergência'),
                       subtitle: Text(
                         '${state.contacts.length} '
-                        '${state.contacts.length == 1 ? 'cadastrado' : 'cadastrados'}',
+                        '${state.contacts.length == 1 ? 'cadastrado' : 'cadastrados'}'
+                        '${state.contacts.isNotEmpty ? '. Toque para testar.' : ''}',
                       ),
                       trailing: const Icon(Icons.chevron_right_rounded),
                       onTap: () => Navigator.of(context).push(
@@ -346,6 +412,15 @@ class ProfileScreen extends StatelessWidget {
                   children: [
                     ListTile(
                       minTileHeight: 64,
+                      leading: const Icon(Icons.fact_check_rounded),
+                      title: const Text('Seus dados, explicados'),
+                      subtitle: const Text('O que usamos, para quê e quem vê.'),
+                      trailing: const Icon(Icons.chevron_right_rounded),
+                      onTap: () => MyDataScreen.open(context),
+                    ),
+                    const Divider(height: 1),
+                    ListTile(
+                      minTileHeight: 64,
                       leading: const Icon(Icons.privacy_tip_rounded),
                       title: const Text('Política de privacidade'),
                       trailing: const Icon(Icons.chevron_right_rounded),
@@ -366,7 +441,7 @@ class ProfileScreen extends StatelessWidget {
                         leading: const Icon(Icons.download_rounded),
                         title: const Text('Baixar meus dados'),
                         subtitle: const Text(
-                          'Uma cópia de tudo o que está na sua conta.',
+                          'Um arquivo com tudo o que está na sua conta.',
                         ),
                         onTap: () => _exportData(context),
                       ),
@@ -461,7 +536,17 @@ class ProfileScreen extends StatelessWidget {
       );
       return;
     }
+    final now = DateTime.now();
+    final name =
+        'via-livre-meus-dados-${now.year}-'
+        '${now.month.toString().padLeft(2, '0')}-'
+        '${now.day.toString().padLeft(2, '0')}.json';
+    if (await saveTextFile(name, text)) {
+      state.announce('Arquivo $name pronto.', speakIt: false);
+      return;
+    }
     if (!context.mounted) return;
+    // Sem como salvar o arquivo: mostra o texto para copiar.
     await showDialog<void>(
       context: context,
       builder: (context) => AlertDialog(

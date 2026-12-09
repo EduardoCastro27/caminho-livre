@@ -9,10 +9,12 @@ import '../services/location_service.dart';
 import '../services/meeting_service.dart';
 import '../services/moderation.dart';
 import '../services/nearby_service.dart';
+import '../services/profile_service.dart';
 import '../state/app_state.dart';
 import '../widgets/common.dart';
 import '../widgets/guide_widgets.dart';
 import '../widgets/moderation_widgets.dart';
+import '../widgets/profile_photo.dart';
 import '../widgets/safety_widgets.dart';
 import 'chat_screen.dart';
 import 'follow_person_screen.dart';
@@ -98,6 +100,10 @@ class _RequestsTab extends StatelessWidget {
     final state = AppState.instance;
     try {
       await GuideService.respond(r, status);
+      // Aceitou: a foto do guia vai para o pedido (se ele quiser mostrar).
+      if (status == 'aceito' && state.profile.visibility.photo) {
+        await ProfileService.shareWith(r, state.user!.uid);
+      }
       state.announce(switch (status) {
         'aceito' =>
           'Pedido de ${r.requesterName} aceito. Combine pelo chat e, ao '
@@ -427,7 +433,7 @@ class ProposeLinkButton extends StatelessWidget {
     if (ok != true) return;
     final state = AppState.instance;
     try {
-      await GuideLinks.propose(request, state.displayName);
+      await GuideLinks.propose(request, state.publicName);
       state.announce(
         'Convite enviado. ${request.requesterName} precisa confirmar.',
         assistive: false,
@@ -531,6 +537,12 @@ class _RequestCard extends StatelessWidget {
               children: [
                 Row(
                   children: [
+                    RequestPhoto(
+                      request: r,
+                      personId: r.requesterId,
+                      name: r.requesterName,
+                    ),
+                    const SizedBox(width: 10),
                     Expanded(
                       child: Text(
                         '${r.requesterName} • ${r.statusLabel}',
@@ -545,6 +557,13 @@ class _RequestCard extends StatelessWidget {
                     ),
                   ],
                 ),
+                if (!r.active && r.status == 'pendente')
+                  const Padding(
+                    padding: EdgeInsets.only(top: 4),
+                    child: Text(
+                      'A foto, se houver, aparece depois que você aceitar.',
+                    ),
+                  ),
                 if (link != null) ...[
                   const SizedBox(height: 4),
                   Text(
@@ -707,8 +726,10 @@ class _AvailabilityTabState extends State<_AvailabilityTab> {
           .collection('guides')
           .doc(state.user!.uid)
           .set({
-            'name': state.displayName,
+            'name': state.publicName,
             'region': _region.text.trim(),
+            'hideRatings': !state.profile.visibility.ratings,
+            'hideRegion': !state.profile.visibility.region,
             'availability': _availability.text.trim(),
             'notes': _notes.text.trim(),
             'skills': _skills,

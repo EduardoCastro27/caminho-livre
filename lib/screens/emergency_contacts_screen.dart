@@ -1,8 +1,11 @@
 import 'package:flutter/material.dart';
+import 'package:url_launcher/url_launcher.dart';
 
 import '../models/user_profile.dart';
+import '../services/feedback_service.dart';
 import '../state/app_state.dart';
 import '../widgets/common.dart';
+import '../widgets/sos.dart';
 
 /// Contatos acionados pelo botão SOS. Ficam salvos apenas no aparelho.
 class EmergencyContactsScreen extends StatefulWidget {
@@ -58,6 +61,68 @@ class _EmergencyContactsScreenState extends State<EmergencyContactsScreen> {
       ),
     );
     _cancel();
+  }
+
+  /// Abre o SMS ou o WhatsApp com uma mensagem de teste para o contato.
+  Future<void> _test(EmergencyContact c) async {
+    final state = AppState.instance;
+    final channel = await showModalBottomSheet<String>(
+      context: context,
+      showDragHandle: true,
+      builder: (context) => SafeArea(
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          children: [
+            Padding(
+              padding: const EdgeInsets.fromLTRB(20, 0, 20, 8),
+              child: Text(
+                'Testar ${c.name}',
+                style: Theme.of(context).textTheme.titleLarge
+                    ?.copyWith(fontWeight: FontWeight.w800),
+              ),
+            ),
+            const Padding(
+              padding: EdgeInsets.fromLTRB(20, 0, 20, 8),
+              child: Text(
+                'Abre uma mensagem de teste pronta. Confira se o número '
+                'está certo e envie.',
+              ),
+            ),
+            ListTile(
+              minTileHeight: 64,
+              leading: const Icon(Icons.sms_rounded),
+              title: const Text('Por SMS'),
+              onTap: () => Navigator.pop(context, 'sms'),
+            ),
+            ListTile(
+              minTileHeight: 64,
+              leading: const Icon(Icons.chat_rounded),
+              title: const Text('Pelo WhatsApp'),
+              onTap: () => Navigator.pop(context, 'whatsapp'),
+            ),
+            const SizedBox(height: 8),
+          ],
+        ),
+      ),
+    );
+    if (channel == null) return;
+    final body = contactTestMessage(state.displayName);
+    final uri = channel == 'sms'
+        ? smsUri([c.dialNumber], body)
+        : whatsappToUri(c.dialNumber, body);
+    final ok = await launchUrl(
+      uri,
+      mode: LaunchMode.externalApplication,
+    ).catchError((_) => false);
+    if (ok) {
+      state.markContactTested(c.id);
+    } else {
+      state.announce(
+        'Não foi possível abrir o aplicativo de mensagens.',
+        tone: AlertTone.warning,
+      );
+    }
   }
 
   Future<void> _delete(EmergencyContact c) async {
@@ -137,30 +202,66 @@ class _EmergencyContactsScreenState extends State<EmergencyContactsScreen> {
                   Padding(
                     padding: const EdgeInsets.only(bottom: 8),
                     child: Card(
-                      child: ListTile(
-                        minTileHeight: 72,
-                        leading: const Icon(Icons.person_rounded),
-                        title: Text(
-                          c.name,
-                          style: const TextStyle(fontWeight: FontWeight.w800),
-                        ),
-                        subtitle: Text('${c.relation}\n${c.phone}'),
-                        isThreeLine: true,
-                        trailing: Row(
-                          mainAxisSize: MainAxisSize.min,
-                          children: [
-                            IconButton(
-                              tooltip: 'Editar ${c.name}',
-                              icon: const Icon(Icons.edit_rounded),
-                              onPressed: () => _edit(c),
+                      child: Column(
+                        crossAxisAlignment: CrossAxisAlignment.stretch,
+                        children: [
+                          ListTile(
+                            minTileHeight: 72,
+                            leading: const Icon(Icons.person_rounded),
+                            title: Text(
+                              c.name,
+                              style: const TextStyle(
+                                fontWeight: FontWeight.w800,
+                              ),
                             ),
-                            IconButton(
-                              tooltip: 'Remover ${c.name}',
-                              icon: const Icon(Icons.delete_rounded),
-                              onPressed: () => _delete(c),
+                            subtitle: Text('${c.relation}\n${c.phone}'),
+                            isThreeLine: true,
+                            trailing: Row(
+                              mainAxisSize: MainAxisSize.min,
+                              children: [
+                                IconButton(
+                                  tooltip: 'Editar ${c.name}',
+                                  icon: const Icon(Icons.edit_rounded),
+                                  onPressed: () => _edit(c),
+                                ),
+                                IconButton(
+                                  tooltip: 'Remover ${c.name}',
+                                  icon: const Icon(Icons.delete_rounded),
+                                  onPressed: () => _delete(c),
+                                ),
+                              ],
                             ),
-                          ],
-                        ),
+                          ),
+                          Padding(
+                            padding: const EdgeInsets.fromLTRB(16, 0, 16, 12),
+                            child: Row(
+                              children: [
+                                Expanded(
+                                  child: Text(
+                                    c.testedAt == null
+                                        ? 'Ainda não testado'
+                                        : 'Teste aberto em '
+                                              '${c.testedAt!.day.toString().padLeft(2, '0')}/'
+                                              '${c.testedAt!.month.toString().padLeft(2, '0')}',
+                                    style: TextStyle(
+                                      color: scheme.onSurfaceVariant,
+                                    ),
+                                  ),
+                                ),
+                                FilledButton.tonalIcon(
+                                  style: FilledButton.styleFrom(
+                                    minimumSize: const Size(0, 48),
+                                  ),
+                                  onPressed: () => _test(c),
+                                  icon: const Icon(Icons.send_rounded),
+                                  label: Text(
+                                    'Testar ${c.name.split(' ').first}',
+                                  ),
+                                ),
+                              ],
+                            ),
+                          ),
+                        ],
                       ),
                     ),
                   ),

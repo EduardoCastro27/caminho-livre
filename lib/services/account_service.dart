@@ -92,6 +92,14 @@ class AccountService {
       _db.collection('moderation').doc(uid).get(),
       _db.collection('verifications').doc(uid).get(),
       _db.collection('people').doc(uid).get(),
+      _db.collection('profilePhotos').doc(uid).get(),
+      _db
+          .collection('users')
+          .doc(uid)
+          .collection('history')
+          .orderBy('at')
+          .get()
+          .then((s) => s.docs),
     ]);
     final requests = [
       ...results[4] as List<QueryDocumentSnapshot<Map<String, dynamic>>>,
@@ -133,6 +141,8 @@ class AccountService {
       'medidaDaEquipe': data(results[11]),
       'verificacaoDeIdentidade': data(results[12]),
       'resumoVistoPelosGuias': data(results[13]),
+      'fotoDePerfil': data(results[14]),
+      'historicoDeAlteracoes': docs(results[15]),
       'observacao':
           'Contatos de emergência, destinos recentes e, sem o seu '
           'consentimento, as informações de saúde ficam só no aparelho.',
@@ -184,11 +194,17 @@ class AccountService {
         _db.collection(parts[0]).doc(parts[1]).collection('feedback').doc(uid),
       );
     }
-    // Mensagens e código do encontro saem antes do pedido.
+    // Mensagens, fotos e código do encontro saem antes do pedido.
     for (final field in ['requesterId', 'guideId']) {
       for (final d in await _mine('guideRequests', field, uid)) {
         final messages = await d.reference.collection('messages').get();
         refs.addAll(messages.docs.map((m) => m.reference));
+        final r = d.data();
+        for (final person in {r['requesterId'], r['guideId']}) {
+          if (person is String && person.isNotEmpty) {
+            refs.add(d.reference.collection('photos').doc(person));
+          }
+        }
         if (field == 'requesterId') {
           refs.add(d.reference.collection('private').doc('meeting'));
         }
@@ -217,9 +233,7 @@ class AccountService {
     }
     refs
       ..add(_db.collection('people').doc(uid))
-      ..add(_db.collection('verifications').doc(uid))
-      ..add(_db.collection('guides').doc(uid))
-      ..add(_db.collection('users').doc(uid));
+      ..add(_db.collection('verifications').doc(uid));
 
     // Lotes de até 450 exclusões (o limite do Firestore é 500).
     for (var i = 0; i < refs.length; i += 450) {
@@ -229,6 +243,22 @@ class AccountService {
       }
       await batch.commit();
     }
+    // Por último, juntos: a foto sai com o perfil de guia, e o histórico
+    // só pode sair com a conta (ver as regras).
+    final history = await _db
+        .collection('users')
+        .doc(uid)
+        .collection('history')
+        .limit(400)
+        .get();
+    final last = _db.batch()
+      ..delete(_db.collection('profilePhotos').doc(uid))
+      ..delete(_db.collection('guides').doc(uid))
+      ..delete(_db.collection('users').doc(uid));
+    for (final h in history.docs) {
+      last.delete(h.reference);
+    }
+    await last.commit();
     // O contador de envios só pode ser apagado depois que a janela de 24 h
     // termina; se ainda estiver aberta, ele fica sem ligação com a conta.
     try {

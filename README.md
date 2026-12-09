@@ -299,11 +299,49 @@ servidor ou de empresa parceira está em "Limites" no fim desta seção.
   concluído (`guideRating`). A nota entra no resumo `people/{uid}` na mesma
   gravação, conferida pelas regras. Outros guias veem a média, a quantidade e
   se o e-mail está confirmado (`emailVerified` só vale se bater com o login).
-- **Guia confiável**: selo para guia verificado com 5 avaliações ou mais e
-  média de 4,5 ou mais.
+- **Guia confiável**: selo para guia verificado, com a foto de perfil
+  conferida pela equipe, 5 avaliações ou mais e média de 4,5 ou mais.
 - **Guia novo** (menos de 3 avaliações): só aceita encontros em lugar público
   (conferido pelas regras) e uma pessoa por vez (conferido no app).
 - **Termos de uso** em Perfil (rascunho; precisa de revisão jurídica).
+
+## Edição de perfil
+
+Em Perfil, os botões "Foto de perfil", "Nome e contatos" e "O que os outros
+veem", o cartão de perfil completo e "Seus dados, explicados".
+
+- **Foto de perfil** (opcional): câmera ou galeria. O app recorta em quadrado
+  (um pouco acima do centro), reduz para 480 px e comprime até 150 KB
+  (`profilePhotos/{uid}`, só a pessoa e a equipe leem). A outra parte de um
+  pedido vê uma cópia em `guideRequests/{id}/photos/{uid}`, e as regras só
+  liberam com o pedido aceito ou em andamento e sem bloqueio entre os dois.
+  Tocar na foto amplia e permite "Denunciar foto"; no portal, a denúncia de
+  foto tem o botão "Remover a foto".
+- **Foto e selfie**: na verificação de identidade, o portal mostra documento,
+  selfie e foto de perfil lado a lado. "Aprovar: foto de perfil confere" grava
+  `guides.photoVerified`, que entra no selo de confiança. Trocar ou tirar a
+  foto desfaz a conferência (as regras exigem isso na mesma gravação), e o
+  guia pode mandar outra selfie.
+- **Nome e contatos**: cada troca pede a senha. Nome e nome social mudam no
+  máximo a cada 30 dias, o telefone a cada 7. As regras só aceitam a troca com
+  um registro em `users/{uid}/history` na mesma gravação (`lastChangeId`), e
+  guia verificado que troca o nome real perde o selo e fica indisponível até
+  se verificar de novo.
+- **E-mail**: o Firebase manda um link para o e-mail novo
+  (`verifyBeforeUpdateEmail`) e avisa o antigo, com um link para desfazer.
+- **Aviso de alterações**: nome, telefone ou e-mail trocados nos últimos 7
+  dias aparecem num aviso no Perfil, com a lista em "Nome e contatos". A
+  equipe vê o histórico pela denúncia ("Histórico do perfil").
+- **Nome social**: os outros veem o nome social (pedidos, perfil de guia,
+  convites); o nome completo fica na conta e na verificação.
+- **O que os outros veem**: foto nos acompanhamentos, resumo de
+  acessibilidade nos pedidos e, para guias, avaliações e região no cartão
+  (`hideRatings`, `hideRegion`; as notas continuam valendo na busca).
+- **Contatos de emergência**: "Testar" abre o SMS ou o WhatsApp com uma
+  mensagem de teste pronta, e a data do teste fica salva no aparelho.
+- **LGPD**: "Baixar meus dados" gera um arquivo `.json` (download no
+  navegador, compartilhamento no celular), agora com a foto e o histórico; a
+  exclusão de conta apaga os dois.
 
 ### Limites (plano gratuito, sem servidor)
 
@@ -311,7 +349,11 @@ Ficam para quando houver servidor (plano Blaze), empresa parceira ou
 orientação jurídica:
 
 - Comparação automática de rosto com o documento e prova de vida.
-- Verificação de telefone por SMS.
+- Verificação de telefone por SMS (inclusive o código ao trocar o telefone).
+- Aviso por e-mail ou SMS ao contato antigo quando o nome ou o telefone mudam
+  (hoje o aviso aparece no app; só a troca de e-mail avisa o endereço antigo).
+- Detecção automática de rosto na foto de perfil (hoje: orientações e
+  conferência pela equipe).
 - Aviso automático aos contatos sem a pessoa tocar em nada (hoje o app abre o
   SMS ou o WhatsApp com a mensagem pronta).
 - Alerta de desvio de rota (o app só percebe quando a pessoa fica parada).

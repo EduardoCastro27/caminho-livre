@@ -90,8 +90,12 @@ class _RegisterBasicScreenState extends State<RegisterBasicScreen> {
       final user = credential.user!;
       final name = _name.text.trim();
       await user.updateDisplayName(name);
+      // Nome e telefone entram já na criação; depois só mudam pela tela
+      // "Nome e contatos", com histórico.
       await FirebaseFirestore.instance.collection('users').doc(user.uid).set({
         'displayName': name,
+        'nickname': '',
+        'phone': _phone.text.trim(),
         'email': email,
         'role': 'user',
         'createdAt': FieldValue.serverTimestamp(),

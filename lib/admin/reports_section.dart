@@ -1,6 +1,7 @@
 import 'package:cloud_firestore/cloud_firestore.dart';
 import 'package:flutter/material.dart';
 
+import '../screens/account_details_screen.dart';
 import '../services/moderation.dart';
 import '../services/safety.dart';
 
@@ -124,6 +125,26 @@ class ReportsSection extends StatelessWidget {
       );
     }
   }
+
+  Future<void> _showHistory(BuildContext context, ReportItem r) =>
+      showDialog<void>(
+        context: context,
+        builder: (context) => AlertDialog(
+          title: Text('Alterações de nome e contatos: ${r.targetName}'),
+          content: SizedBox(
+            width: 560,
+            child: SingleChildScrollView(
+              child: ChangeHistoryList(uid: r.targetId, limit: 50),
+            ),
+          ),
+          actions: [
+            TextButton(
+              onPressed: () => Navigator.pop(context),
+              child: const Text('Fechar'),
+            ),
+          ],
+        ),
+      );
 
   Future<void> _showChat(BuildContext context, ReportItem r) async {
     var docs = const <QueryDocumentSnapshot<Map<String, dynamic>>>[];
@@ -253,6 +274,25 @@ class ReportsSection extends StatelessWidget {
                                 onPressed: () => _showChat(context, r),
                                 icon: const Icon(Icons.forum_rounded),
                                 label: const Text('Ver conversa'),
+                              ),
+                            OutlinedButton.icon(
+                              onPressed: () => _showHistory(context, r),
+                              icon: const Icon(Icons.history_rounded),
+                              label: const Text('Histórico do perfil'),
+                            ),
+                            if (r.reason == photoReportReason)
+                              FilledButton.tonalIcon(
+                                onPressed: () => _run(
+                                  context,
+                                  () => Moderation.removePhoto(
+                                    uid: r.targetId,
+                                    requestId: r.requestId,
+                                    reportId: r.id,
+                                  ),
+                                  'Foto removida e denúncia arquivada.',
+                                ),
+                                icon: const Icon(Icons.hide_image_rounded),
+                                label: const Text('Remover a foto'),
                               ),
                             OutlinedButton(
                               onPressed: () => _run(

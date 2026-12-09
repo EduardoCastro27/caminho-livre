@@ -4,7 +4,7 @@ import '../widgets/common.dart';
 
 /// Versão da política aceita no cadastro (gravada em `users/{uid}`).
 /// Mude a data quando o texto mudar de forma relevante.
-const privacyPolicyVersion = '2026-12-07';
+const privacyPolicyVersion = '2026-12-09';
 
 /// E-mail do encarregado de dados (DPO). Enquanto estiver vazio, a política
 /// orienta a usar as opções do próprio aplicativo.
@@ -45,7 +45,19 @@ class PrivacyPolicyScreen extends StatelessWidget {
           ),
           const _Section(
             'O que coletamos',
-            '• Conta: nome, e-mail, telefone e endereço que você informar.\n'
+            '• Conta: nome, e-mail, telefone e endereço que você informar. '
+                'Se você usar um nome social ou apelido, os outros veem só '
+                'ele; o nome completo fica para a equipe.\n'
+                '• Foto de perfil (opcional): fica na sua conta. Só quem tem '
+                'um acompanhamento aceito ou em andamento com você vê a foto, '
+                'e você pode desligar isso ou remover a foto. Em guias, a '
+                'equipe compara a foto com a selfie da verificação. Fotos '
+                'denunciadas podem ser removidas pela equipe.\n'
+                '• Trocas de nome, nome social, telefone e e-mail: pedem a '
+                'senha, têm um intervalo mínimo e ficam num histórico que só '
+                'você e a equipe veem, usado para proteger a conta e '
+                'analisar denúncias. Ao trocar o e-mail, o endereço antigo '
+                'recebe um aviso para desfazer.\n'
                 '• Perfil assistivo (opcional): condição, grau de dificuldade e '
                 'auxílios. São dados de saúde e só vão para a sua conta se você '
                 'autorizar; sem isso, ficam só no aparelho.\n'
@@ -91,7 +103,9 @@ class PrivacyPolicyScreen extends StatelessWidget {
                 'Se a equipe aplicar uma advertência, suspensão ou '
                 'banimento, você vê a medida e o motivo no app.\n'
                 '• Contatos de emergência e destinos recentes ficam só no '
-                'aparelho.',
+                'aparelho. A mensagem de teste para um contato é aberta no '
+                'seu aplicativo de SMS ou WhatsApp; o Via Livre não envia '
+                'nada por conta própria.',
           ),
           const _Section(
             'Para que usamos',
@@ -117,16 +131,19 @@ class PrivacyPolicyScreen extends StatelessWidget {
           const _Section(
             'Por quanto tempo',
             'Os dados da conta ficam enquanto ela existir. Ao excluir a conta, '
-                'apagamos perfil, perfil de guia e pedidos de acompanhamento. '
+                'apagamos perfil, foto, histórico de alterações, perfil de '
+                'guia e pedidos de acompanhamento. '
                 'Você escolhe se seus registros no mapa também são apagados; se '
                 'ficarem, deixam de ter ligação com qualquer conta.',
           ),
           const _Section(
             'Seus direitos',
-            'Você pode, a qualquer momento: ver e baixar seus dados, corrigir '
-                'o perfil, retirar o consentimento dos dados de saúde, apagar '
-                'seus registros e excluir a conta. Tudo isso fica em Perfil > '
-                'Seus dados.',
+            'Você pode, a qualquer momento: ver e baixar seus dados (em um '
+                'arquivo), corrigir nome e contatos, escolher o que os outros '
+                'veem, retirar o consentimento dos dados de saúde, apagar seus '
+                'registros e excluir a conta. Tudo isso fica em Perfil > Seus '
+                'dados, com uma explicação simples de cada dado em "Seus '
+                'dados, explicados".',
           ),
           _Section('Contato', 'Fale com o encarregado de dados $contact.'),
         ],

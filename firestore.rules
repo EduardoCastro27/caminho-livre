@@ -220,10 +220,126 @@ service cloud.firestore {
       }
     }
 
+    // Nome, nome social e telefone: a troca só vale com o registro no
+    // histórico na mesma gravação e respeitando o intervalo (30 dias para
+    // nome e nome social, 7 para telefone). Guia verificado que troca o
+    // nome real perde o selo na mesma gravação.
+    function identityChanged(key) {
+      return request.resource.data.get(key, '') != resource.data.get(key, '');
+    }
+
+    function nameChanged() {
+      return identityChanged('displayName') || identityChanged('nickname');
+    }
+
+    function phoneChanged() {
+      return identityChanged('phone');
+    }
+
+    function touched(key) {
+      return request.resource.data.diff(resource.data).affectedKeys().hasAny([key]);
+    }
+
+    function waited(key, days) {
+      return !(key in resource.data)
+        || request.time > resource.data[key] + duration.value(days, 'd');
+    }
+
+    function changeLogged(userId) {
+      let id = request.resource.data.get('lastChangeId', '');
+      let path = /databases/$(database)/documents/users/$(userId)/history/$(id);
+      return id is string
+        && id != resource.data.get('lastChangeId', '')
+        && existsAfter(path)
+        && getAfter(path).data.at == request.time;
+    }
+
+    function guideRecheckedIfRenamed(userId) {
+      let path = /databases/$(database)/documents/guides/$(userId);
+      return !identityChanged('displayName')
+        || !exists(path)
+        || getAfter(path).data.get('verified', false) == false;
+    }
+
+    function validIdentity(data) {
+      return shortText(data.get('displayName', ''), 80)
+        && shortText(data.get('nickname', ''), 40)
+        && shortText(data.get('phone', ''), 20);
+    }
+
     match /users/{userId} {
-      allow read, create, update: if registeredUser()
-        && request.auth.uid == userId;
+      allow read: if admin() || (registeredUser() && request.auth.uid == userId);
+      allow create: if registeredUser()
+        && request.auth.uid == userId
+        && validIdentity(request.resource.data)
+        && !request.resource.data.keys().hasAny(['nameChangedAt', 'phoneChangedAt', 'lastChangeId']);
+      allow update: if registeredUser()
+        && request.auth.uid == userId
+        && validIdentity(request.resource.data)
+        && (
+          // Sem troca de nome ou telefone: os marcadores ficam como estão.
+          (!nameChanged() && !phoneChanged()
+            && !touched('nameChangedAt')
+            && !touched('phoneChangedAt')
+            && !touched('lastChangeId'))
+          || ((nameChanged() || phoneChanged())
+            && canAct()
+            && changeLogged(userId)
+            && guideRecheckedIfRenamed(userId)
+            && (nameChanged()
+              ? (request.resource.data.nameChangedAt == request.time
+                && waited('nameChangedAt', 30))
+              : !touched('nameChangedAt'))
+            && (phoneChanged()
+              ? (request.resource.data.phoneChangedAt == request.time
+                && waited('phoneChangedAt', 7))
+              : !touched('phoneChangedAt')))
+        );
       allow delete: if registeredUser() && request.auth.uid == userId;
+
+      // Histórico de trocas de nome e contatos: ninguém edita. Some junto
+      // com a conta (exclusão pela LGPD) ou pela equipe.
+      match /history/{entryId} {
+        allow read: if admin() || (registeredUser() && request.auth.uid == userId);
+        allow create: if registeredUser()
+          && request.auth.uid == userId
+          && request.resource.data.keys().hasOnly(['field', 'old', 'new', 'at'])
+          && request.resource.data.field in ['nome', 'nome social', 'telefone', 'e-mail']
+          && shortText(request.resource.data.old, 120)
+          && shortText(request.resource.data.new, 120)
+          && request.resource.data.at == request.time;
+        allow delete: if admin()
+          || (registeredUser()
+            && request.auth.uid == userId
+            && !existsAfter(/databases/$(database)/documents/users/$(userId)));
+      }
+    }
+
+    // Foto de perfil: só a pessoa e a equipe leem aqui. A outra parte de um
+    // acompanhamento vê a cópia no pedido. Trocar ou tirar a foto desfaz a
+    // conferência com a selfie (selo de confiança).
+    function photoCheckReset(uid) {
+      let path = /databases/$(database)/documents/guides/$(uid);
+      return !existsAfter(path)
+        || getAfter(path).data.get('photoVerified', false) == false;
+    }
+
+    function validProfilePhoto(data, timeKey) {
+      return data.keys().hasOnly(['image', timeKey])
+        && data.image is bytes
+        && data.image.size() <= 150000
+        && data[timeKey] == request.time;
+    }
+
+    match /profilePhotos/{uid} {
+      allow read: if admin() || (registeredUser() && request.auth.uid == uid);
+      allow create, update: if registeredUser()
+        && request.auth.uid == uid
+        && canAct()
+        && validProfilePhoto(request.resource.data, 'updatedAt')
+        && photoCheckReset(uid);
+      allow delete: if admin()
+        || (registeredUser() && request.auth.uid == uid && photoCheckReset(uid));
     }
 
     match /segments/{segmentId} {
@@ -278,15 +394,29 @@ service cloud.firestore {
 
     // Campos do perfil de guia que só mudam por avaliação ou pela equipe.
     function guideProtectedKeys() {
-      return ['ratingSum', 'ratingCount', 'lastRatedRequest', 'verified', 'verifiedAt'];
+      return ['ratingSum', 'ratingCount', 'lastRatedRequest', 'verified', 'verifiedAt', 'photoVerified'];
+    }
+
+    // O próprio guia só pode perder selos (ao trocar o nome do documento ou
+    // a foto), nunca ganhar.
+    function guideGivesUpSeals() {
+      let changed = request.resource.data.diff(resource.data).affectedKeys();
+      return changed.intersection(guideProtectedKeys().toSet())
+          .hasOnly(['verified', 'verifiedAt', 'photoVerified'])
+        && (!changed.hasAny(['verified']) || request.resource.data.verified == false)
+        && (!changed.hasAny(['verifiedAt']) || !('verifiedAt' in request.resource.data))
+        && (!changed.hasAny(['photoVerified']) || request.resource.data.photoVerified == false);
     }
 
     function validGuideProfile(data) {
       return data.keys().hasOnly([
           'name', 'region', 'availability', 'notes', 'skills', 'active',
           'updatedAt', 'since', 'ratingSum', 'ratingCount', 'lastRatedRequest',
-          'verified', 'verifiedAt', 'base', 'geohash', 'baseAt', 'serviceRadius'
+          'verified', 'verifiedAt', 'base', 'geohash', 'baseAt', 'serviceRadius',
+          'photoVerified', 'hideRatings', 'hideRegion'
         ])
+        && data.get('hideRatings', false) is bool
+        && data.get('hideRegion', false) is bool
         && (!('base' in data) || data.base is latlng)
         && (!('geohash' in data) || (data.geohash is string && data.geohash.size() <= 12))
         && data.get('serviceRadius', 1000) in [250, 500, 750, 1000]
@@ -330,9 +460,8 @@ service cloud.firestore {
           && validGuideProfile(request.resource.data)
           // Só fica disponível com o selo da equipe e sem suspensão.
           && (request.resource.data.active == false
-            || (canAct() && resource.data.get('verified', false) == true))
-          && !request.resource.data.diff(resource.data).affectedKeys()
-            .hasAny(guideProtectedKeys()))
+            || (canAct() && request.resource.data.get('verified', false) == true))
+          && guideGivesUpSeals())
         // Quem foi acompanhado avalia (ver validGuideRating).
         || (registeredUser()
           && request.auth.uid != guideId
@@ -342,8 +471,9 @@ service cloud.firestore {
         // A equipe confere o perfil e dá o selo "Verificado".
         || (admin()
           && request.resource.data.diff(resource.data).affectedKeys()
-            .hasOnly(['verified', 'verifiedAt'])
-          && request.resource.data.verified is bool);
+            .hasOnly(['verified', 'verifiedAt', 'photoVerified'])
+          && request.resource.data.get('verified', false) is bool
+          && request.resource.data.get('photoVerified', false) is bool);
       allow delete: if admin() || (registeredUser() && request.auth.uid == guideId);
     }
 
@@ -539,6 +669,21 @@ service cloud.firestore {
           || (registeredUser() && parent().requesterId == request.auth.uid);
       }
 
+      // Foto de perfil levada ao pedido: a outra parte só vê com o pedido
+      // aceito ou em andamento, e não se um bloqueou o outro.
+      match /photos/{uid} {
+        allow read: if admin()
+          || (isParty()
+            && parent().status in ['aceito', 'em_andamento']
+            && !blockedBetween(parent().requesterId, parent().guideId));
+        allow create, update: if isParty()
+          && request.auth.uid == uid
+          && canAct()
+          && parent().status in ['pendente', 'aceito', 'em_andamento']
+          && validProfilePhoto(request.resource.data, 'at');
+        allow delete: if admin() || isParty();
+      }
+
       // Chat do pedido: só os dois leem; envio enquanto o pedido está aberto.
       // Nada é editado; os alertas (`flags`) ficam para a moderação.
       match /messages/{messageId} {
@@ -658,8 +803,12 @@ service cloud.firestore {
 
       allow read: if admin() || (registeredUser() && request.auth.uid == uid);
       allow create: if validSubmission();
-      // Depois de aprovado, não se reenvia.
-      allow update: if (validSubmission() && resource.data.status != 'aprovado')
+      // Depois de aprovado, só se reenvia se o selo caiu (troca do nome do
+      // documento) ou para conferir a foto de perfil.
+      allow update: if (validSubmission()
+          && (resource.data.status != 'aprovado'
+            || get(/databases/$(database)/documents/guides/$(uid)).data.get('verified', false) == false
+            || get(/databases/$(database)/documents/guides/$(uid)).data.get('photoVerified', false) == false))
         || (admin()
           && request.resource.data.diff(resource.data).affectedKeys()
             .hasOnly(['status', 'note', 'reviewedAt'])

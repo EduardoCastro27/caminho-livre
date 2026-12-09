@@ -12,6 +12,7 @@ Future<void> showReportSheet(
   required String targetName,
   required String where,
   String requestId = '',
+  String? initialReason,
 }) => showModalBottomSheet<void>(
   context: context,
   isScrollControlled: true,
@@ -21,6 +22,7 @@ Future<void> showReportSheet(
     targetName: targetName,
     where: where,
     requestId: requestId,
+    initialReason: initialReason,
   ),
 );
 
@@ -30,12 +32,14 @@ class _ReportSheet extends StatefulWidget {
     required this.targetName,
     required this.where,
     required this.requestId,
+    this.initialReason,
   });
 
   final String targetId;
   final String targetName;
   final String where;
   final String requestId;
+  final String? initialReason;
 
   @override
   State<_ReportSheet> createState() => _ReportSheetState();
@@ -43,7 +47,7 @@ class _ReportSheet extends StatefulWidget {
 
 class _ReportSheetState extends State<_ReportSheet> {
   final _details = TextEditingController();
-  String? _reason;
+  late String? _reason = widget.initialReason;
   var _block = true;
   var _sending = false;
   var _voice = false;

@@ -108,6 +108,9 @@ class GuideInfo {
     this.skills = const [],
     this.active = false,
     this.verified = false,
+    this.photoVerified = false,
+    this.hideRatings = false,
+    this.hideRegion = false,
     this.since,
     this.ratingSum = 0,
     this.ratingCount = 0,
@@ -133,6 +136,13 @@ class GuideInfo {
 
   /// Conferido pela equipe do Via Livre no portal.
   final bool verified;
+
+  /// A equipe comparou a foto de perfil com a selfie da verificação.
+  final bool photoVerified;
+
+  /// Escolhas do guia sobre o cartão (as notas ainda contam na busca).
+  final bool hideRatings;
+  final bool hideRegion;
   final DateTime? since;
   final int ratingSum;
   final int ratingCount;
@@ -147,8 +157,10 @@ class GuideInfo {
   /// lugar público e acompanha uma pessoa por vez.
   static const newGuideRatings = 3;
 
+  /// Selo de confiança: identidade e foto conferidas, e boas avaliações.
   bool get trusted =>
       verified &&
+      photoVerified &&
       ratingCount >= trustedMinRatings &&
       (average ?? 0) >= trustedMinAverage;
 
@@ -181,6 +193,9 @@ class GuideInfo {
         .toList(),
     active: data['active'] as bool? ?? false,
     verified: data['verified'] as bool? ?? false,
+    photoVerified: data['photoVerified'] as bool? ?? false,
+    hideRatings: data['hideRatings'] as bool? ?? false,
+    hideRegion: data['hideRegion'] as bool? ?? false,
     since: (data['since'] as Timestamp?)?.toDate(),
     ratingSum: (data['ratingSum'] as num?)?.toInt() ?? 0,
     ratingCount: (data['ratingCount'] as num?)?.toInt() ?? 0,

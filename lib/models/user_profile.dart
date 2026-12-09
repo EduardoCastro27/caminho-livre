@@ -142,11 +142,64 @@ class FeedbackPreferences {
   }
 }
 
+/// O que os outros veem do perfil. Tudo começa visível; a pessoa escolhe
+/// o que esconder.
+class ProfileVisibility {
+  const ProfileVisibility({
+    this.photo = true,
+    this.needs = true,
+    this.ratings = true,
+    this.region = true,
+  });
+
+  /// Foto para quem tem um acompanhamento aceito ou em andamento.
+  final bool photo;
+
+  /// Resumo de acessibilidade no pedido, para o guia se preparar.
+  final bool needs;
+
+  /// Avaliações no cartão de guia.
+  final bool ratings;
+
+  /// Região no cartão de guia.
+  final bool region;
+
+  ProfileVisibility copyWith({
+    bool? photo,
+    bool? needs,
+    bool? ratings,
+    bool? region,
+  }) => ProfileVisibility(
+    photo: photo ?? this.photo,
+    needs: needs ?? this.needs,
+    ratings: ratings ?? this.ratings,
+    region: region ?? this.region,
+  );
+
+  Map<String, dynamic> toJson() => {
+    'photo': photo,
+    'needs': needs,
+    'ratings': ratings,
+    'region': region,
+  };
+
+  factory ProfileVisibility.fromJson(Object? json) => json is Map
+      ? ProfileVisibility(
+          photo: json['photo'] as bool? ?? true,
+          needs: json['needs'] as bool? ?? true,
+          ratings: json['ratings'] as bool? ?? true,
+          region: json['region'] as bool? ?? true,
+        )
+      : const ProfileVisibility();
+}
+
 /// Perfil do usuário. Todas as informações sobre condições são opcionais e
 /// servem apenas para adaptar alertas e rotas.
 class UserProfile {
   const UserProfile({
     this.name = '',
+    this.nickname = '',
+    this.visibility = const ProfileVisibility(),
     this.email = '',
     this.phone = '',
     this.cep = '',
@@ -162,7 +215,18 @@ class UserProfile {
     this.healthConsent = false,
   });
 
+  /// Nome real (o do documento, para guias verificados). A equipe vê.
   final String name;
+
+  /// Nome social ou apelido: é o que as outras pessoas veem, se preenchido.
+  final String nickname;
+
+  final ProfileVisibility visibility;
+
+  /// Nome mostrado a outras pessoas.
+  String get publicName =>
+      nickname.trim().isNotEmpty ? nickname.trim() : name.trim();
+
   final String email;
   final String phone;
   final String cep;
@@ -257,6 +321,8 @@ class UserProfile {
 
   UserProfile copyWith({
     String? name,
+    String? nickname,
+    ProfileVisibility? visibility,
     String? email,
     String? phone,
     String? cep,
@@ -272,6 +338,8 @@ class UserProfile {
     bool? healthConsent,
   }) => UserProfile(
     name: name ?? this.name,
+    nickname: nickname ?? this.nickname,
+    visibility: visibility ?? this.visibility,
     email: email ?? this.email,
     phone: phone ?? this.phone,
     cep: cep ?? this.cep,
@@ -304,11 +372,17 @@ class UserProfile {
     'mobilityProfile': conditions.isEmpty ? null : conditions.first,
   };
 
+  /// Nome, nome social e telefone: só mudam pela tela "Nome e contatos",
+  /// com senha, limite de trocas e histórico (ver as regras).
+  static const identityKeys = ['displayName', 'nickname', 'phone'];
+
   /// Campos gravados em `users/{uid}` (o e-mail vem do Firebase Auth).
   /// Os campos de saúde entram só com consentimento.
   Map<String, dynamic> toFirestore() => {
     'displayName': name,
+    'nickname': nickname,
     'phone': phone,
+    'visibility': visibility.toJson(),
     'cep': cep,
     'street': street,
     'number': number,
@@ -346,6 +420,8 @@ class UserProfile {
     final conditions = list(json['conditions']);
     return UserProfile(
       name: json['displayName'] as String? ?? '',
+      nickname: json['nickname'] as String? ?? '',
+      visibility: ProfileVisibility.fromJson(json['visibility']),
       email: json['email'] as String? ?? '',
       phone: json['phone'] as String? ?? '',
       cep: json['cep'] as String? ?? '',
@@ -376,6 +452,7 @@ class EmergencyContact {
     required this.name,
     required this.relation,
     required this.phone,
+    this.testedAt,
   });
 
   final String id;
@@ -383,13 +460,25 @@ class EmergencyContact {
   final String relation;
   final String phone;
 
+  /// Última mensagem de teste enviada para este contato.
+  final DateTime? testedAt;
+
   String get dialNumber => phone.replaceAll(RegExp(r'[^0-9+]'), '');
+
+  EmergencyContact markTested(DateTime at) => EmergencyContact(
+    id: id,
+    name: name,
+    relation: relation,
+    phone: phone,
+    testedAt: at,
+  );
 
   Map<String, dynamic> toJson() => {
     'id': id,
     'name': name,
     'relation': relation,
     'phone': phone,
+    if (testedAt != null) 'testedAt': testedAt!.toIso8601String(),
   };
 
   factory EmergencyContact.fromJson(Map<String, dynamic> json) =>
@@ -398,5 +487,6 @@ class EmergencyContact {
         name: json['name'] as String? ?? '',
         relation: json['relation'] as String? ?? 'Contato de confiança',
         phone: json['phone'] as String? ?? '',
+        testedAt: DateTime.tryParse(json['testedAt'] as String? ?? ''),
       );
 }

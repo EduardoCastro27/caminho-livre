@@ -76,10 +76,13 @@ class Verification {
   }
 
   /// A equipe aprova (dá o selo) ou recusa. As fotos saem na mesma gravação.
+  /// Com [photoMatches], a foto de perfil foi comparada com a selfie e o
+  /// guia pode ganhar o selo de confiança.
   static Future<void> decide({
     required String uid,
     required bool approve,
     String note = '',
+    bool photoMatches = false,
   }) async {
     final guide = _db.collection('guides').doc(uid);
     final guideExists = (await guide.get()).exists;
@@ -98,6 +101,7 @@ class Verification {
         'verifiedAt': approve
             ? FieldValue.serverTimestamp()
             : FieldValue.delete(),
+        'photoVerified': approve && photoMatches,
       });
     }
     await batch.commit();

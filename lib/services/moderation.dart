@@ -7,8 +7,12 @@ const reportReasons = [
   'Me senti inseguro(a)',
   'Não apareceu ou abandonou o trajeto',
   'Perfil falso ou golpe',
+  photoReportReason,
   'Outro motivo',
 ];
+
+/// Motivo usado ao denunciar uma foto de perfil.
+const photoReportReason = 'Foto imprópria ou falsa';
 
 /// Situação de uma denúncia (`reports`).
 const reportStatusLabels = {
@@ -166,6 +170,35 @@ class Moderation {
   /// Retira a medida (a conta volta ao normal).
   static Future<void> lift(String uid) =>
       _db.collection('moderation').doc(uid).delete();
+
+  /// A equipe tira uma foto de perfil imprópria ou falsa: apaga a foto, a
+  /// cópia no pedido denunciado e a conferência do selo.
+  static Future<void> removePhoto({
+    required String uid,
+    String requestId = '',
+    String reportId = '',
+  }) async {
+    final guide = _db.collection('guides').doc(uid);
+    final guideExists = (await guide.get()).exists;
+    final batch = _db.batch()..delete(_db.collection('profilePhotos').doc(uid));
+    if (requestId.isNotEmpty) {
+      batch.delete(
+        _db
+            .collection('guideRequests')
+            .doc(requestId)
+            .collection('photos')
+            .doc(uid),
+      );
+    }
+    if (guideExists) batch.update(guide, {'photoVerified': false});
+    if (reportId.isNotEmpty) {
+      batch.update(_db.collection('reports').doc(reportId), {
+        'status': 'arquivada',
+        'resolvedAt': FieldValue.serverTimestamp(),
+      });
+    }
+    await batch.commit();
+  }
 
   static Future<void> archive(String reportId) =>
       _db.collection('reports').doc(reportId).update({
