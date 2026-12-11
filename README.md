@@ -84,6 +84,10 @@ O projeto Firebase é `caminho-livre-mvp-20261120`.
 4. **Mapa, busca e rotas**: tiles do OpenStreetMap, Nominatim e OSRM públicos.
    Servem para desenvolvimento e testes; para produção é preciso um provedor ou
    servidores próprios, conforme as políticas de uso desses serviços.
+5. **Calçadas e faixas de pedestres**: Overpass API do OpenStreetMap (servidor
+   principal e dois espelhos, tentados em ordem; `OVERPASS_URL` troca por um
+   próprio). Os servidores públicos ficam lotados com frequência; sem resposta,
+   o trecho aparece só suavizado e o app tenta de novo depois de 2 minutos.
 
 `android/local.properties` não deve ser enviado ao Git.
 
@@ -118,6 +122,34 @@ navegação). A voz começa a funcionar depois do primeiro toque.
 flutter build web --release
 firebase deploy --only hosting
 ```
+
+## Visual do mapa de caminhada
+
+- **Rota no estilo de navegação** (`RouteLayer` em
+  `lib/widgets/map_layers.dart`): linha grossa e contínua com contorno escuro e
+  miolo branco; no meio, a faixa do nível de cada parte (contínua, tracejada ou
+  pontilhada, como na legenda). O que já foi percorrido fica cinza.
+- **Navegação** (`lib/screens/active_navigation_screen.dart`): mapa em tela
+  cheia, zoom 18,5, que segue a pessoa e gira com a direção da caminhada ou
+  deixa o norte para cima (botão Direção/Norte, guardado no aparelho). Faixa no
+  topo com a seta, a distância e a rua da próxima manobra; painel embaixo com
+  tempo restante, distância e horário de chegada; SOS fixo abaixo da faixa.
+  Marcador com seta e círculo de precisão do GPS.
+- **Recálculo automático**: fora da rota (40 m) por duas leituras seguidas, o
+  app refaz a rota sozinho, no máximo uma vez a cada 20 s.
+- **Trechos na calçada** (`lib/services/sidewalk_geometry.dart`): o traçado
+  gravado é suavizado (média móvel e Douglas-Peucker). A partir do zoom 16,
+  encaixa na calçada do OpenStreetMap quando ela está mapeada (até 8 m) ou vai
+  para o lado da rua em que a pessoa andou, a meia largura da pista + 1,5 m do
+  eixo (largura pelas etiquetas `width`, `lanes` ou tipo de via). De longe, é
+  uma linha fina no traçado suavizado. Só o desenho muda: o registro gravado
+  continua igual.
+- **Faixas de pedestres** (`lib/services/street_data.dart`): símbolo listrado a
+  partir do zoom 17 no mapa e, na navegação, as que ficam a até 12 m da rota.
+- **Falta testar na rua**: o deslocamento depende de como cada rua está
+  mapeada, e o desempenho com muitos trechos precisa ser conferido em celulares
+  de entrada. O mapa padrão do OpenStreetMap quase não mostra calçadas; um
+  provedor de tiles com detalhe de pedestres (`TILE_URL`) melhora o efeito.
 
 ## Mapa por região e relatório
 

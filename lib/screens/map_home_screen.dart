@@ -64,6 +64,9 @@ class _MapHomeScreenState extends State<MapHomeScreen> {
   /// Direção do deslocamento (graus), quando conhecida.
   double? _heading;
 
+  /// Precisão do GPS (m), para o círculo em volta da pessoa.
+  double? _accuracy;
+
   LatLng? _camCenter;
   LatLngBounds? _viewBounds;
   Timer? _camTimer;
@@ -126,6 +129,7 @@ class _MapHomeScreenState extends State<MapHomeScreen> {
       if (_state.firebaseReady) RegionFeed.instance.focus(result.latLng!);
       setState(() {
         _me = result.latLng;
+        _accuracy = result.position?.accuracy;
         _gpsNote = null;
       });
       if (firstFix) {
@@ -154,6 +158,7 @@ class _MapHomeScreenState extends State<MapHomeScreen> {
     );
     setState(() {
       _me = next;
+      _accuracy = p.accuracy;
       _heading = heading ?? _heading;
     });
     _checkSurroundings();
@@ -679,6 +684,9 @@ class _MapHomeScreenState extends State<MapHomeScreen> {
                   hideBlocked: hideBlocked,
                   onTap: _showSegment,
                 ),
+                const CrossingsLayer(),
+                if (_me != null && (_accuracy ?? 0) > 0)
+                  AccuracyLayer(center: _me!, meters: _accuracy!),
                 for (final (i, plan) in _plans.indexed)
                   if (i != _selected) RouteLayer(route: plan, faded: true),
                 if (current != null) RouteLayer(route: current),

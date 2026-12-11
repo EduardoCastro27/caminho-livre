@@ -249,7 +249,19 @@ class _SosBubbleState extends State<SosBubble> {
   /// Posição livre enquanto o dedo arrasta; nula quando o botão está preso.
   Offset? _dragging;
 
-  Size get _size => _buttonKey.currentContext?.size ?? _minSize;
+  /// Tamanho medido depois do último desenho. Ler o tamanho durante o build
+  /// falha quando o app avisa algo no mesmo quadro em que o botão é refeito.
+  Size? _measured;
+
+  Size get _size => _measured ?? _minSize;
+
+  void _measure() {
+    if (!mounted) return;
+    final box = _buttonKey.currentContext?.findRenderObject();
+    if (box is RenderBox && box.hasSize && box.size != _measured) {
+      setState(() => _measured = box.size);
+    }
+  }
 
   void _snap(BoxConstraints constraints) {
     final drag = _dragging;
@@ -277,6 +289,7 @@ class _SosBubbleState extends State<SosBubble> {
         }
         return LayoutBuilder(
           builder: (context, constraints) {
+            WidgetsBinding.instance.addPostFrameCallback((_) => _measure());
             final size = _size;
             final maxLeft = math.max(
               _margin,

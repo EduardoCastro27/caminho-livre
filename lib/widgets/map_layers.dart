@@ -5,7 +5,9 @@ import 'package:latlong2/latlong.dart' hide Path;
 import '../config/services_config.dart';
 import '../models/community.dart';
 import '../models/indicator.dart';
+import '../services/geo.dart';
 import '../services/route_service.dart';
+import '../services/street_data.dart';
 
 const osmUserAgent = 'br.com.vialivre.app';
 
@@ -51,22 +53,58 @@ class _CommunitySegmentsLayerState extends State<CommunitySegmentsLayer> {
 
   @override
   Widget build(BuildContext context) {
+    final camera = MapCamera.of(context);
+    // De perto, o trecho vai para a calçada e ganha borda; de longe, fica
+    // uma linha fina no traçado suavizado, para não poluir o mapa.
+    final near = camera.zoom >= sidewalkZoom;
+    final visible = [
+      for (final s in widget.segments)
+        if (s.level != null &&
+            s.points.length > 1 &&
+            !(widget.hideBlocked && s.level == IndicatorLevel.blocked))
+          s,
+    ];
+    final data = StreetData.instance;
+    if (near) {
+      final bounds = camera.visibleBounds;
+      data.ensure([
+        for (final s in visible)
+          for (final p in [s.points.first, s.points.last])
+            if (bounds.contains(p)) p,
+      ]);
+    }
+    return ListenableBuilder(
+      listenable: data,
+      builder: (context, _) => _build(context, visible, near, data),
+    );
+  }
+
+  Widget _build(
+    BuildContext context,
+    List<CommunitySegment> visible,
+    bool near,
+    StreetData data,
+  ) {
     final layer = PolylineLayer<CommunitySegment>(
       hitNotifier: widget.onTap == null ? null : _hits,
       minimumHitbox: 16,
       polylines: [
-        for (final s in widget.segments)
-          if (s.level != null &&
-              !(widget.hideBlocked && s.level == IndicatorLevel.blocked))
-            Polyline<CommunitySegment>(
-              points: s.points,
-              color: s.level!
-                  .color(context)
-                  .withValues(alpha: s.possiblyOutdated ? .45 : .85),
-              strokeWidth: 6,
-              pattern: patternFor(s.level!),
-              hitValue: s,
-            ),
+        for (final s in visible)
+          Polyline<CommunitySegment>(
+            points: near
+                ? data.placed(s.id, s.points)
+                : data.smoothed(s.id, s.points),
+            color: s.level!
+                .color(context)
+                .withValues(alpha: s.possiblyOutdated ? .5 : 1),
+            strokeWidth: near ? 6 : 3.5,
+            borderStrokeWidth: near ? 2 : 0,
+            borderColor: Colors.white.withValues(alpha: .9),
+            pattern: patternFor(s.level!),
+            strokeCap: StrokeCap.round,
+            strokeJoin: StrokeJoin.round,
+            hitValue: s,
+          ),
       ],
     );
     if (widget.onTap == null) return layer;
@@ -117,34 +155,207 @@ class CommunityReportsLayer extends StatelessWidget {
   }
 }
 
-/// Rota desenhada por partes coloridas conforme o nível de cada trecho.
+/// Zoom a partir do qual os trechos aparecem na calçada.
+const sidewalkZoom = 16.0;
+
+/// Rota no estilo dos apps de navegação: linha grossa e contínua, com
+/// contorno escuro, e no meio a faixa do nível de cada parte (contínua,
+/// tracejada ou pontilhada, como na legenda). Com [progress], o que já foi
+/// percorrido fica cinza.
 class RouteLayer extends StatelessWidget {
-  const RouteLayer({super.key, required this.route, this.faded = false});
+  const RouteLayer({
+    super.key,
+    required this.route,
+    this.faded = false,
+    this.progress = 0,
+  });
 
   final AccessibleRoute route;
   final bool faded;
 
+  /// Metros já percorridos desde o início da rota.
+  final double progress;
+
+  /// Contorno da rota: escuro, contrasta com o mapa claro e com o miolo branco.
+  static const casing = Color(0xFF1E1B4B);
+  static const walked = Color(0xFFB4B4C0);
+  static const walkedCasing = Color(0xFF6B6B7B);
+
   @override
   Widget build(BuildContext context) {
-    final outline = Theme.of(context).colorScheme.surface;
+    if (faded) {
+      return PolylineLayer(
+        polylines: [
+          Polyline(
+            points: route.points,
+            color: const Color(0xFFD4D4DC),
+            strokeWidth: 7,
+            borderStrokeWidth: 2,
+            borderColor: walkedCasing,
+            strokeCap: StrokeCap.round,
+            strokeJoin: StrokeJoin.round,
+          ),
+        ],
+      );
+    }
+    final cum = route.cumulative;
+    final total = cum.isEmpty ? 0.0 : cum.last;
+    final done = progress.clamp(0.0, total);
+    final started = done > 1;
     return PolylineLayer(
       polylines: [
-        Polyline(
-          points: route.points,
-          color: faded ? Colors.grey.withValues(alpha: .6) : outline,
-          strokeWidth: faded ? 6 : 11,
-        ),
-        if (!faded)
-          for (final piece in route.pieces)
+        if (started)
+          Polyline(
+            points: Geo.slice(route.points, cum, 0, done),
+            color: walked,
+            strokeWidth: 12,
+            borderStrokeWidth: 2.5,
+            borderColor: walkedCasing,
+            strokeCap: StrokeCap.round,
+            strokeJoin: StrokeJoin.round,
+          ),
+        if (done < total - 1)
+          Polyline(
+            points: started
+                ? Geo.slice(route.points, cum, done, total)
+                : route.points,
+            color: Colors.white,
+            strokeWidth: 16,
+            borderStrokeWidth: 3.5,
+            borderColor: casing,
+            strokeCap: StrokeCap.round,
+            strokeJoin: StrokeJoin.round,
+          ),
+        for (final piece in route.pieces)
+          if (piece.end > done + 1)
             Polyline(
-              points: piece.points,
+              points: piece.start >= done
+                  ? piece.points
+                  : Geo.slice(route.points, cum, done, piece.end),
               color: piece.level.color(context),
               strokeWidth: 7,
               pattern: patternFor(piece.level),
+              strokeCap: piece.level == IndicatorLevel.safe
+                  ? StrokeCap.round
+                  : StrokeCap.butt,
             ),
       ],
     );
   }
+}
+
+/// Círculo suave com a precisão do GPS em volta da pessoa.
+class AccuracyLayer extends StatelessWidget {
+  const AccuracyLayer({super.key, required this.center, required this.meters});
+
+  final LatLng center;
+  final double meters;
+
+  @override
+  Widget build(BuildContext context) {
+    final color = Theme.of(context).colorScheme.primary;
+    return CircleLayer(
+      circles: [
+        CircleMarker(
+          point: center,
+          radius: meters.clamp(4, 80),
+          useRadiusInMeter: true,
+          color: color.withValues(alpha: .14),
+          borderColor: color.withValues(alpha: .45),
+          borderStrokeWidth: 1.5,
+        ),
+      ],
+    );
+  }
+}
+
+/// Faixas de pedestres do OpenStreetMap, com símbolo próprio. Com [along],
+/// só as que ficam perto dessa linha (a rota); sem ela, as da área visível.
+class CrossingsLayer extends StatelessWidget {
+  const CrossingsLayer({super.key, this.along, this.minZoom = 17});
+
+  final List<LatLng>? along;
+  final double minZoom;
+
+  @override
+  Widget build(BuildContext context) {
+    final camera = MapCamera.of(context);
+    if (camera.zoom < minZoom) return const SizedBox.shrink();
+    final data = StreetData.instance;
+    if (along == null) data.ensure([camera.center]);
+    return ListenableBuilder(
+      listenable: data,
+      builder: (context, _) {
+        final b = camera.visibleBounds;
+        final points = along != null
+            ? data.crossingsAlong(along!)
+            : data.crossingsIn(b.south, b.west, b.north, b.east);
+        return MarkerLayer(
+          rotate: true,
+          markers: [
+            for (final p in points)
+              Marker(
+                point: p,
+                width: 24,
+                height: 24,
+                child: const CrossingIcon(),
+              ),
+          ],
+        );
+      },
+    );
+  }
+}
+
+/// Símbolo de faixa de pedestres: listras brancas e pretas.
+class CrossingIcon extends StatelessWidget {
+  const CrossingIcon({super.key});
+
+  @override
+  Widget build(BuildContext context) {
+    return Semantics(
+      label: 'Faixa de pedestres',
+      excludeSemantics: true,
+      child: const CustomPaint(painter: _ZebraPainter()),
+    );
+  }
+}
+
+class _ZebraPainter extends CustomPainter {
+  const _ZebraPainter();
+
+  @override
+  void paint(Canvas canvas, Size size) {
+    final r = RRect.fromRectAndRadius(
+      Offset.zero & size,
+      Radius.circular(size.width * .22),
+    );
+    canvas
+      ..drawShadow(Path()..addRRect(r), Colors.black, 2, false)
+      ..drawRRect(r, Paint()..color = Colors.white)
+      ..save()
+      ..clipRRect(r);
+    final stripe = Paint()..color = const Color(0xFF111827);
+    final w = size.width / 7;
+    for (var i = 1; i < 7; i += 2) {
+      canvas.drawRect(
+        Rect.fromLTWH(i * w, size.height * .18, w, size.height * .64),
+        stripe,
+      );
+    }
+    canvas
+      ..restore()
+      ..drawRRect(
+        r,
+        Paint()
+          ..color = const Color(0xFF111827)
+          ..style = PaintingStyle.stroke
+          ..strokeWidth = 1.5,
+      );
+  }
+
+  @override
+  bool shouldRepaint(_ZebraPainter old) => false;
 }
 
 class LevelPin extends StatelessWidget {
@@ -355,7 +566,8 @@ class _TrianglePainter extends CustomPainter {
 class UserHeadingMarker extends StatelessWidget {
   const UserHeadingMarker({super.key, this.heading});
 
-  /// Graus a partir do norte (o mapa fica sempre com o norte para cima).
+  /// Graus a partir do norte. Num mapa girado, o marcador gira junto e a
+  /// seta continua apontando para onde a pessoa vai.
   final double? heading;
 
   static const color = Color(0xFF16A34A);

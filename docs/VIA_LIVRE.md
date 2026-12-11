@@ -54,9 +54,19 @@ Quem escolhe as duas coisas troca de modo com um toque.
   usa).
 - Se todas as rotas passam por um trecho vermelho, o app procura desvios ao
   lado do obstáculo e recomenda o que evita o bloqueio.
-- Durante a navegação, o app avisa com antecedência e deixa a pessoa escolher
-  entre continuar e desviar. No Android, o GPS continua funcionando com a tela
-  apagada.
+- A navegação segue o estilo dos apps de motorista:
+  - o mapa ocupa a tela, acompanha a pessoa e gira com a direção da caminhada
+    (ou fica com o norte para cima, à escolha);
+  - a rota é uma linha grossa com contorno, com a faixa do nível no meio
+    (contínua, tracejada ou pontilhada), e o que já foi percorrido fica cinza;
+  - no topo aparece a próxima manobra com seta, distância e rua; embaixo, o
+    tempo restante, a distância e o horário de chegada.
+- O app avisa com antecedência sobre obstáculos e deixa a pessoa escolher
+  entre continuar e desviar. Se ela sair do caminho, a rota é refeita sozinha.
+  No Android, o GPS continua funcionando com a tela apagada.
+- De perto, os trechos marcados aparecem na calçada: em cima dela quando está
+  mapeada no OpenStreetMap, ou ao lado da rua, no lado em que a pessoa andou.
+  As faixas de pedestres têm símbolo próprio.
 
 ### 2.3 Registro colaborativo
 - Há duas formas de registrar: **gravar um trecho** caminhando (com pausa,
@@ -158,10 +168,11 @@ localmente no navegador. O acesso é só de administrador. Pelo portal, a equipe
 | 07/12/2026 | Segurança: encontro com código, chat, SOS e link do trajeto; denúncia, bloqueio e moderação; verificação de identidade; avaliação mútua, selo de guia confiável e termos de uso |
 | 07/12/2026 | O app passa a se chamar **Via Livre**, com ícone e animação de abertura novos |
 | 09/12/2026 | Edição de perfil: foto, nome e contatos com histórico, perfil público, teste dos contatos de emergência e LGPD |
+| 11/12/2026 | Visual do mapa de caminhada: rota no estilo de navegação, mapa que gira, faixa de instrução, recálculo automático, trechos na calçada e faixas de pedestres |
 
 Situação atual:
 
-- **Qualidade:** `flutter analyze` não aponta problemas e os 112 testes
+- **Qualidade:** `flutter analyze` não aponta problemas e os 125 testes
   automáticos passam.
 - **Publicado:** as regras do Firestore e o site estão no ar.
 - **Falta testar** com uma conta real e em aparelhos reais: os fluxos de
@@ -183,6 +194,7 @@ Aparelho (Flutter: Android / Web)
  ├─ OpenStreetMap ................ tiles do mapa
  ├─ Nominatim .................... busca de endereços
  ├─ OSRM (routing.openstreetmap.de) rotas a pé
+ ├─ Overpass (OpenStreetMap) ..... calçadas, ruas e faixas de pedestres
  ├─ ViaCEP ....................... busca por CEP
  └─ SMS / WhatsApp (wa.me) ....... SOS e testes de contato
 
@@ -224,7 +236,7 @@ sem Firebase Storage, para não depender do plano pago.
 | `share_plus`, `web` | exportar arquivos no celular e no navegador |
 | `shared_preferences` | dados guardados no aparelho |
 | `url_launcher` | ligações, SMS e WhatsApp |
-| `http` | serviços de mapa e CEP |
+| `http` | serviços de mapa, calçadas e CEP |
 | `flutter_localizations` | português |
 
 ### 5.2 Backend e publicação

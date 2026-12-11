@@ -48,6 +48,10 @@ class AppState extends ChangeNotifier {
   /// A pessoa já leu o aviso de privacidade da gravação de trechos.
   bool recordingPrivacySeen = false;
 
+  /// Na navegação, o mapa gira com a direção da caminhada (falso: norte
+  /// sempre para cima).
+  bool navHeadingUp = true;
+
   /// Raio (m) do mapa ao redor da pessoa e dos alertas antecipados.
   double alertRadius = NearbyService.defaultRadius;
 
@@ -104,6 +108,7 @@ class AppState extends ChangeNotifier {
             ? AppRole.guide
             : AppRole.assisted;
         recordingPrivacySeen = json['recordingPrivacySeen'] as bool? ?? false;
+        navHeadingUp = json['navHeadingUp'] as bool? ?? true;
         alertRadius = NearbyService.snapRadius(
           (json['alertRadius'] as num?)?.toDouble() ??
               NearbyService.defaultRadius,
@@ -163,6 +168,7 @@ class AppState extends ChangeNotifier {
           'visitorMode': visitorMode,
           'activeRole': preferredRole.name,
           'recordingPrivacySeen': recordingPrivacySeen,
+          'navHeadingUp': navHeadingUp,
           'alertRadius': alertRadius,
           // Guarda só as respostas mais recentes.
           'answeredValidations': answeredValidations
@@ -320,6 +326,17 @@ class AppState extends ChangeNotifier {
     recents = const [];
     _changed(sync: false);
     announce('Destinos recentes apagados.', speakIt: false);
+  }
+
+  void setNavHeadingUp(bool headingUp) {
+    navHeadingUp = headingUp;
+    _changed(sync: false);
+    announce(
+      headingUp
+          ? 'Mapa gira com a sua direção.'
+          : 'Mapa com o norte para cima.',
+      speakIt: false,
+    );
   }
 
   void setAlertRadius(double meters) {

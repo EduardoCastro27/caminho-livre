@@ -40,8 +40,26 @@ class ServicesConfig {
         'https://routing.openstreetmap.de/routed-foot/route/v1/driving',
   );
 
+  /// Overpass (ruas, calçadas e faixas de pedestres do OpenStreetMap), usado
+  /// para desenhar os trechos na calçada.
+  static const overpassUrl = String.fromEnvironment(
+    'OVERPASS_URL',
+    defaultValue: 'https://overpass-api.de/api/interpreter',
+  );
+
+  /// Servidores tentados em ordem. Com OVERPASS_URL definido, só ele.
+  static List<String> get overpassUrls =>
+      const bool.hasEnvironment('OVERPASS_URL')
+      ? const [overpassUrl]
+      : const [
+          overpassUrl,
+          'https://overpass.private.coffee/api/interpreter',
+          'https://maps.mail.ru/osm/tools/overpass/api/interpreter',
+        ];
+
   /// Verdadeiro enquanto o app usa os servidores públicos de teste.
   static bool get usingPublicServers =>
+      overpassUrl.contains('overpass-api.de') ||
       tileUrl.contains('tile.openstreetmap.org') ||
       nominatimUrl.contains('nominatim.openstreetmap.org') ||
       osrmUrl.contains('routing.openstreetmap.de');
